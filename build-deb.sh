@@ -1,0 +1,106 @@
+#!/bin/sh
+# Build a Debian package of Connectite for Linux.
+# By Owen Brady
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+VERSION=1.0
+PKG=connectite
+STAGE=$(mktemp -d)
+trap 'rm -rf "$STAGE"' EXIT
+
+mkdir -p \
+    "$STAGE/DEBIAN" \
+    "$STAGE/usr/bin" \
+    "$STAGE/usr/libexec" \
+    "$STAGE/usr/share/connectite" \
+    "$STAGE/usr/share/polkit-1/actions" \
+    "$STAGE/usr/share/applications" \
+    "$STAGE/usr/share/icons/hicolor/scalable/apps"
+
+install -m 0644 "$ROOT/backend.py" "$STAGE/usr/share/connectite/backend.py"
+install -m 0755 "$ROOT/connectite.py" "$STAGE/usr/share/connectite/connectite.py"
+install -m 0644 "$ROOT/ipv6dhcp.py" "$STAGE/usr/share/connectite/ipv6dhcp.py"
+install -m 0755 "$ROOT/ipv6dhcp.py" "$STAGE/usr/libexec/connectite-ipv6-dhcp"
+install -m 0644 "$ROOT/com.owenbrady.connectite.policy" \
+    "$STAGE/usr/share/polkit-1/actions/com.owenbrady.connectite.policy"
+install -m 0644 "$ROOT/connectite.svg" "$STAGE/usr/share/connectite/connectite.svg"
+install -m 0644 "$ROOT/help.txt" "$STAGE/usr/share/connectite/help.txt"
+install -m 0644 "$ROOT/connectite.svg" "$STAGE/usr/share/icons/hicolor/scalable/apps/connectite.svg"
+install -d "$STAGE/usr/share/doc/connectite"
+install -m 0644 "$ROOT/README.md" "$STAGE/usr/share/doc/connectite/README.md"
+
+cat > "$STAGE/usr/bin/connectite" << 'EOF'
+#!/bin/sh
+exec /usr/bin/python3 /usr/share/connectite/connectite.py "$@"
+EOF
+chmod 0755 "$STAGE/usr/bin/connectite"
+
+cat > "$STAGE/usr/share/applications/connectite.desktop" << 'EOF'
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Connectite
+GenericName=Internet Sharing Tool
+Comment=Internet Sharing Tool for Debian Linux
+Exec=/usr/bin/connectite
+Icon=/usr/share/connectite/connectite.svg
+Terminal=false
+Categories=Network;
+Keywords=hotspot;ethernet;dhcp;share;router;wifi;
+StartupNotify=true
+EOF
+
+cat > "$STAGE/DEBIAN/control" << EOF
+Package: $PKG
+Version: $VERSION
+Section: net
+Priority: optional
+Architecture: all
+Depends: python3, python3-gi, gir1.2-gtk-3.0, gir1.2-gdkpixbuf-2.0, network-manager, dnsmasq-base, wpasupplicant, wireless-regdb, iw, iproute2, polkitd | policykit-1
+Maintainer: Owen Brady
+Description: Internet Sharing Tool
+ Connectite for Linux shares this computer's internet connection
+ over Ethernet or a Wi-Fi hotspot on LMDE, Debian, and Ubuntu.
+ Wi-Fi can use WPA2, WPA3, Enhanced Open, or Open, on 2.4 GHz or 5 GHz.
+ IPv6 sharing serves DHCPv6 addresses and can delegate a prefix to a router.
+EOF
+
+cat > "$STAGE/DEBIAN/prerm" << 'EOF'
+#!/bin/sh
+set -e
+if [ "$1" = "remove" ] && [ -x /usr/libexec/connectite-ipv6-dhcp ]; then
+    /usr/libexec/connectite-ipv6-dhcp --stop || true
+fi
+exit 0
+EOF
+chmod 0755 "$STAGE/DEBIAN/prerm"
+
+cat > "$STAGE/DEBIAN/postinst" << 'EOF'
+#!/bin/sh
+set -e
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database -q /usr/share/applications || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -f /usr/share/icons/hicolor >/dev/null 2>&1 || true
+fi
+exit 0
+EOF
+chmod 0755 "$STAGE/DEBIAN/postinst"
+
+cat > "$STAGE/DEBIAN/postrm" << 'EOF'
+#!/bin/sh
+set -e
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database -q /usr/share/applications || true
+fi
+exit 0
+EOF
+chmod 0755 "$STAGE/DEBIAN/postrm"
+
+OUT="$ROOT/${PKG}_${VERSION}_all.deb"
+chmod 755 "$STAGE"
+dpkg-deb --root-owner-group --build "$STAGE" "$OUT"
+echo "Built $OUT"
+echo "Install it with: sudo apt install ./$(basename "$OUT")"

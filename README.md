@@ -1,0 +1,109 @@
+# Connectite for Linux
+
+Internet Sharing Tool for Debian Linux
+
+By Owen Brady
+
+Connectite for Linux shares this computer's internet connection over a USB Ethernet adapter or a Wi-Fi hotspot. The Ethernet share keeps the current Wi-Fi connection, serves DHCP for IPv4 and IPv6, and announces an IPv6 prefix when the upstream router provides one. A router plugged into the shared adapter can also take a separate IPv6 prefix for its own network.
+
+It runs on LMDE, Debian, and Ubuntu, including other Debian and Ubuntu derivatives.
+
+Press **Help** in the Connectite window for the same guide while the app is open.
+
+## Packages
+
+A system install and the `.deb` package use these packages:
+
+| Package | What it provides |
+| --- | --- |
+| python3 | Runs Connectite |
+| python3-gi | Python access to GTK |
+| gir1.2-gtk-3.0 | The window |
+| gir1.2-gdkpixbuf-2.0 | The icon in the About window |
+| network-manager | Connections, sharing, and Wi-Fi |
+| dnsmasq-base | DHCP for a shared adapter |
+| wpasupplicant | WPA2, WPA3, and Enhanced Open |
+| wireless-regdb | Allowed Wi-Fi channels |
+| iw | The frequency of the connected network |
+| iproute2 | Routes, addresses, and connected devices |
+| polkitd or policykit-1 | Lets the desktop user change connections, and start IPv6 DHCP |
+
+Current Debian, Ubuntu, and LMDE use `polkitd`. Older Ubuntu releases use `policykit-1`. The installer accepts either one.
+
+## Check this computer
+
+From the source directory:
+
+```bash
+chmod +x install.sh
+./install.sh --check
+```
+
+This prints the operating system and whether each package and command is present. It does not change the system. On a supported system with every package installed, it ends successfully.
+
+## Install for everyone
+
+```bash
+./install.sh
+```
+
+The installer asks for an administrator password, installs the packages above, and adds **Connectite** to the application menu. The window title is Connectite for Linux. A shortcut is placed on the desktop when a Desktop folder exists.
+
+## Install for the current user
+
+```bash
+./install.sh --user
+```
+
+This copies Connectite into the home directory and does not install packages. If a package or command is missing, it stops and asks you to run `./install.sh`. The command is `~/.local/bin/connectite`. Add `~/.local/bin` to `PATH` if the shell does not find `connectite`. The application menu uses the full path either way.
+
+## Debian package
+
+```bash
+chmod +x build-deb.sh
+./build-deb.sh
+sudo apt install ./connectite_1.0_all.deb
+```
+
+`apt` installs the same dependencies on LMDE, Debian, and Ubuntu. Remove that install with `sudo apt remove connectite`.
+
+## Use
+
+Open **Connectite** from the application menu, or run `connectite`.
+
+Choose the internet connection and the adapter to share over, then start sharing. On a router, use the WAN port so the router can take an address. Closing the window leaves sharing running. Stop sharing turns that adapter back into a normal connection.
+
+Open **IP range and DNS** before starting. The IP range can be 10.42.0.1/24, 192.168.137.1/24, 192.168.42.1/24, 172.16.42.1/24, 10.10.10.1/24, or a custom address. The DHCP pool can be the standard range, the whole network except the gateway, 20 addresses, or a custom first and last address. DNS can stay on this computer, or use Cloudflare, Google, Quad9, or up to four addresses you enter. A share that is already running keeps its current range and DNS until you stop it and start it again.
+
+Open **Connect to a Wi-Fi network** to join a network. Joining and the hotspot both let you choose encryption (WPA2 Personal, WPA3 Personal, Enhanced Open, or Open) and frequency (Automatic, 2.4 GHz, or 5 GHz). After you pick 2.4 GHz or 5 GHz, you can also pick a channel. WPA2 and WPA3 ask for a password of 8 to 63 characters. Enhanced Open and Open do not.
+
+A hotspot on the same Wi-Fi adapter that is providing the internet will disconnect that Wi-Fi. Use Ethernet when that connection should stay up. Connectite asks before it does that.
+
+Turn on **Start sharing when I log in** after a share has been started once. Connectite starts that saved share at login.
+
+## Remove
+
+```bash
+chmod +x uninstall.sh
+./uninstall.sh
+```
+
+For a user install, run `./uninstall.sh --user`. Removing the app does not stop a share that is already running. Stop it in Connectite first, or leave it up until you turn it off in NetworkManager.
+
+## Troubleshooting
+
+`./install.sh --check` says the system is not supported. Connectite reads `/etc/os-release` and accepts LMDE, Debian, Ubuntu, and a derivative whose `ID` or `ID_LIKE` contains `debian`, `ubuntu`, `linuxmint`, or `lmde`.
+
+`./install.sh --user` lists missing packages. Run `./install.sh` so `apt` can install them. A user install cannot add system packages.
+
+The shared adapter stays on "getting an address" before sharing starts. Both ends are waiting for DHCP. Start sharing and Connectite hands out addresses.
+
+IPv6 says it is waiting for a prefix. The upstream router has not delegated a prefix to this computer yet.
+
+DHCPv6 says it needs an administrator password. Approve the prompt. Connectite then listens for IPv6 DHCP and keeps doing so until you press Stop sharing. Closing the window does not stop it.
+
+A router on the shared adapter has an address, but devices behind it do not. IPv6 DHCP hands that router one of the spare prefixes when upstream delegated a larger block, such as a /62 or a /56. The status line lists those prefixes. The router has to request a prefix; Connectite cannot assign one until it asks.
+
+NetworkManager refuses a change. The desktop user needs polkit, from `polkitd` or `policykit-1`. The system installer installs it. Log out and back in if the permission was added while you were logged in.
+
+The frequency is blank. Install `iw`. Connectite looks for it on `PATH` and in `/usr/sbin`.
