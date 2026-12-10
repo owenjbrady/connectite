@@ -211,12 +211,12 @@ def format_prefixes(networks):
     return ", ".join(parts)
 
 
-def format_address_range(network):
+def format_address_range(network, first=HOST_FIRST, last=HOST_LAST):
     if network is None:
         return ""
     base = int(network.network_address)
-    start = ipaddress.IPv6Address(base + HOST_FIRST)
-    end = ipaddress.IPv6Address(base + HOST_LAST)
+    start = ipaddress.IPv6Address(base + first)
+    end = ipaddress.IPv6Address(base + last)
     return f"{start} – {end}"
 
 
@@ -265,14 +265,18 @@ class Engine:
         self.dns = []
         self.na = {}
         self.pd = {}
+        self.host_first = HOST_FIRST
+        self.host_last = HOST_LAST
 
-    def configure(self, network, preferred, valid, pool, reserved, dns):
+    def configure(self, network, preferred, valid, pool, reserved, dns, host_first=HOST_FIRST, host_last=HOST_LAST):
         self.network = network
         self.preferred = preferred
         self.valid = valid
         self.pool = list(pool)
         self.reserved = set(reserved)
         self.dns = list(dns)
+        self.host_first = int(host_first)
+        self.host_last = int(host_last)
 
     def lease_views(self):
         now = time.time()
@@ -475,8 +479,14 @@ class Engine:
             nested += opt(IAPREFIX, struct.pack("!IIB", preferred, valid, sub.prefixlen) + raw)
         return _ia_container(IA_PD, iaid, t1, t2, nested)
 
+    def _in_pool(self, address):
+        if self.network is None or not _in_network(address, self.network):
+            return False
+        host = int(address) - int(self.network.network_address)
+        return self.host_first <= host <= self.host_last
+
     def _na_free(self, address, key):
-        if address in self.reserved or not _in_network(address, self.network):
+        if address in self.reserved or not self._in_pool(address):
             return False
         now = time.time()
         for other, lease in self.na.items():
@@ -492,12 +502,14 @@ class Engine:
         return None
 
     def _pick_address(self, duid, iaid):
-        span = HOST_LAST - HOST_FIRST + 1
+        span = self.host_last - self.host_first + 1
+        if span <= 0:
+            return None
         digest = hashlib.sha256(duid + struct.pack("!I", iaid)).digest()
         offset = int.from_bytes(digest[:4], "big") % span
         base = int(self.network.network_address)
         for step in range(span):
-            host = HOST_FIRST + (offset + step) % span
+            host = self.host_first + (offset + step) % span
             address = ipaddress.IPv6Address(base + host)
             if self._na_free(address, (duid, iaid)):
                 return address
@@ -772,10 +784,13 @@ def stop_running():
 
 
 class Service:
-    def __init__(self, iface, upstream, foreground=False, dns=None):
+    def __init__(self, iface, upstream, foreground=False, dns=None, prefix="", host_first=HOST_FIRST, host_last=HOST_LAST):
         self.iface = iface
         self.upstream = upstream
         self.foreground = foreground
+        self.fixed_prefix = ipaddress.ip_network(prefix, strict=False) if prefix else None
+        self.host_first = int(host_first)
+        self.host_last = int(host_last)
         self.fixed_dns = []
         for item in dns or []:
             parsed = ipaddress.ip_address(str(item))
@@ -991,7 +1006,17 @@ class Service:
                 delegated, dns = self._last_delegated, self._last_dns
         if self.fixed_dns:
             dns = list(self.fixed_dns)
-        chosen = next((row for row in onlink if row["valid"] > 0), None)
+        if self.fixed_prefix is not None:
+            chosen = next(
+                (
+                    row
+                    for row in onlink
+                    if row["network"] == self.fixed_prefix and row["valid"] > 0
+                ),
+                None,
+            )
+        else:
+            chosen = next((row for row in onlink if row["valid"] > 0), None)
         network = chosen["network"] if chosen else None
         onlink_nets = [row["network"] for row in onlink]
         pool = spare_prefixes(delegated, onlink_nets)
@@ -1003,6 +1028,8 @@ class Service:
             pool,
             reserved,
             dns,
+            host_first=self.host_first,
+            host_last=self.host_last,
         )
         self._onlink = chosen
         self._pool = pool
@@ -1052,7 +1079,7 @@ class Service:
             "pid": os.getpid(),
             "iface": self.iface,
             "running": True,
-            "address_range": format_address_range(network),
+            "address_range": format_address_range(network, self.host_first, self.host_last),
             "dns": [str(addr) for addr in self.engine.dns[:4]],
             "dns_fixed": bool(self.fixed_dns),
             "prefixes": [str(prefix) for prefix in prefixes],
@@ -1194,6 +1221,17 @@ def self_test():
     address = _ia_addresses(inner)[0]
     assert address in network
     assert address != ipaddress.IPv6Address("2605:59c0:568e:d614::1")
+    host = int(address) - int(network.network_address)
+    assert HOST_FIRST <= host <= HOST_LAST
+    limited = Engine(engine.server_id)
+    limited.configure(network, 120, 280, [], set(), [], host_first=0x10, host_last=0x12)
+    limited_reply = limited.handle(
+        bytes([SOLICIT, 0, 0, 11]) + opt(CLIENTID, client) + opt(IA_NA, struct.pack("!III", 9, 0, 0)) + opt(RAPID_COMMIT, b""),
+        "fe80::9",
+    )
+    limited_address = _ia_addresses(_parse_ia(option(parse_options(limited_reply[4:]), IA_NA))[3])[0]
+    limited_host = int(limited_address) - int(network.network_address)
+    assert 0x10 <= limited_host <= 0x12
     pd = option(options, IA_PD)
     _iaid, _t1, _t2, pd_inner = _parse_ia(pd)
     given = []
@@ -1239,6 +1277,9 @@ def main(argv):
     parser.add_argument("--foreground", action="store_true")
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--dns", action="append", default=[])
+    parser.add_argument("--prefix", default="")
+    parser.add_argument("--host-first", type=int, default=HOST_FIRST)
+    parser.add_argument("--host-last", type=int, default=HOST_LAST)
     parser.add_argument("--client-dns", action="store_true")
     parser.add_argument("--client-dns-server", action="append", default=[])
     args = parser.parse_args(argv)
@@ -1268,7 +1309,26 @@ def main(argv):
         chosen_dns = [ipaddress.ip_address(item) for item in args.dns]
     except ValueError as exc:
         raise SystemExit("IPv6 DHCP was given a DNS address it cannot use.") from exc
-    Service(iface, upstream, foreground=args.foreground, dns=chosen_dns).serve()
+    if args.host_first < 1 or args.host_last < args.host_first or args.host_last - args.host_first + 1 > 65536:
+        raise SystemExit("IPv6 DHCP was given an address range it cannot use.")
+    prefix = ""
+    if args.prefix:
+        try:
+            network = ipaddress.ip_network(args.prefix, strict=False)
+        except ValueError as exc:
+            raise SystemExit("IPv6 DHCP was given a prefix it cannot use.") from exc
+        if network.prefixlen != 64 or network.is_link_local or network.is_multicast or network.is_loopback:
+            raise SystemExit("IPv6 DHCP was given a prefix it cannot use.")
+        prefix = str(network)
+    Service(
+        iface,
+        upstream,
+        foreground=args.foreground,
+        dns=chosen_dns,
+        prefix=prefix,
+        host_first=args.host_first,
+        host_last=args.host_last,
+    ).serve()
     return 0
 
 

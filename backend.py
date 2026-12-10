@@ -1,8 +1,9 @@
 """Share this computer's internet with NetworkManager.
 
 Wired sharing turns an Ethernet adapter into a small router: DHCP, NAT, and
-IPv6 prefix delegation. A Wi-Fi hotspot can use WPA2, WPA3, Enhanced Open,
-or Open, on 2.4 GHz or 5 GHz. Joining a network uses the same choices.
+IPv6 prefix delegation. A Wi-Fi hotspot broadcasts a network from another
+adapter, usually Ethernet, with WPA2, WPA3, Enhanced Open, or Open, on
+2.4 GHz or 5 GHz.
 """
 
 from __future__ import annotations
@@ -93,16 +94,16 @@ def load_settings():
         "dhcp_end": "",
         "dns": "auto",
         "dns_custom": "",
+        "ipv6_prefix": "auto",
+        "ipv6_address": "",
+        "ipv6_pool": "standard",
+        "ipv6_start": "",
+        "ipv6_end": "",
         "ssid": "Connectite",
         "password": "",
         "security": "wpa2",
         "band": "auto",
         "channel": "0",
-        "join_ssid": "",
-        "join_password": "",
-        "join_security": "wpa2",
-        "join_band": "auto",
-        "join_channel": "0",
         "autostart": False,
     }
     try:
@@ -169,6 +170,13 @@ DNS_OPTIONS = (
     ("cloudflare", "Cloudflare"),
     ("google", "Google"),
     ("quad9", "Quad9"),
+    ("custom", "Custom"),
+)
+IPV6_PRESETS = (
+    ("auto", "From the internet connection"),
+    ("fd42:4242:4242::1/64", "fd42:4242:4242::/64"),
+    ("fd00:10:42::1/64", "fd00:10:42::/64"),
+    ("fd12:3456:789a::1/64", "fd12:3456:789a::/64"),
     ("custom", "Custom"),
 )
 DNS_SERVERS = {
@@ -286,15 +294,126 @@ def active_client_dns():
     return format_dns_choice(v4, v6)
 
 
-def network_preview(address, pool="standard", start_text="", end_text="", dns_mode="auto", dns_custom=""):
+def parse_ipv6_prefix(text):
+    raw = (text or "").strip()
+    if not raw:
+        raise ShareError("Use an IPv6 prefix such as fd42:4242:4242::1/64.")
+    if "/" not in raw:
+        raw += "/64"
+    try:
+        iface = ipaddress.ip_interface(raw)
+    except ValueError as exc:
+        raise ShareError("Use an IPv6 prefix such as fd42:4242:4242::1/64.") from exc
+    if not isinstance(iface.ip, ipaddress.IPv6Address):
+        raise ShareError("The IPv6 range has to be an IPv6 prefix, such as fd42:4242:4242::1/64.")
+    if iface.network.prefixlen != 64:
+        raise ShareError("Use a /64 prefix, such as fd42:4242:4242::1/64.")
+    if iface.ip.is_multicast or iface.ip.is_loopback or iface.ip.is_link_local or iface.ip.is_unspecified:
+        raise ShareError("Use a global or private IPv6 address, such as fd42:4242:4242::1/64.")
+    if iface.ip == iface.network.network_address:
+        gateway = iface.network.network_address + 1
+        return f"{gateway}/64"
+    return f"{iface.ip}/64"
+
+
+def ipv6_choice(mode, custom=""):
+    """Concrete shared IPv6 address, or '' when the prefix comes from upstream."""
+    mode = mode or "auto"
+    if mode == "auto":
+        return ""
+    if mode == "custom":
+        return parse_ipv6_prefix(custom)
+    return parse_ipv6_prefix(mode)
+
+
+def _ipv6_host_offset(prefix, text):
+    raw = (text or "").strip()
+    if "/" in raw:
+        raw = raw.split("/", 1)[0]
+    try:
+        address = ipaddress.IPv6Address(raw)
+    except ValueError as exc:
+        raise ShareError("Enter IPv6 DHCP addresses such as ::100 and ::1ff.") from exc
+    if prefix:
+        network = ipaddress.ip_interface(prefix).network
+        if address not in network and (int(address) >> 64) != 0:
+            raise ShareError("The IPv6 DHCP addresses have to be inside the shared prefix.")
+    elif (int(address) >> 64) != 0:
+        raise ShareError(
+            "While the prefix comes from the internet connection, enter the host part, such as ::100 and ::1ff."
+        )
+    return int(address) & ((1 << 64) - 1)
+
+
+def ipv6_pool_bounds(prefix, pool="standard", start_text="", end_text=""):
+    """Host offsets inside the /64. The gateway and the network address stay out."""
+    prefix = prefix or ""
+    pool = pool or "standard"
+    gateway = 1
+    if prefix:
+        iface = ipaddress.ip_interface(prefix)
+        gateway = int(iface.ip) - int(iface.network.network_address)
+
+    def usable(start, end):
+        if start in {0, gateway} or end in {0, gateway}:
+            raise ShareError("The IPv6 DHCP range cannot include the shared adapter address.")
+        if start > end:
+            raise ShareError("The first IPv6 DHCP address has to come before the last one.")
+        if end - start + 1 > 65536:
+            raise ShareError("Use an IPv6 DHCP range of 65536 addresses or fewer.")
+        return start, end
+
+    if pool == "custom":
+        return usable(_ipv6_host_offset(prefix, start_text), _ipv6_host_offset(prefix, end_text))
+    if pool == "wide":
+        start = 0x3 if gateway == 0x2 else 0x2
+        return usable(start, 0xFFFF)
+    if pool == "small":
+        start = 0x101 if gateway == 0x100 else 0x100
+        return usable(start, start + 19)
+    if pool != "standard":
+        raise ShareError("Choose an IPv6 DHCP range.")
+    start = 0x101 if gateway == 0x100 else 0x100
+    return usable(start, 0x1FF)
+
+
+def format_ipv6_hosts(prefix, first, last):
+    if not prefix:
+        return f"::{first:x} – ::{last:x}"
+    base = int(ipaddress.ip_interface(prefix).network.network_address)
+    start = ipaddress.IPv6Address(base + first)
+    end = ipaddress.IPv6Address(base + last)
+    return f"{start} – {end}"
+
+
+def network_preview(
+    address,
+    pool="standard",
+    start_text="",
+    end_text="",
+    dns_mode="auto",
+    dns_custom="",
+    ipv6_mode="auto",
+    ipv6_custom="",
+    ipv6_pool="standard",
+    ipv6_start="",
+    ipv6_end="",
+):
     try:
         address = parse_share_address(address)
         start, end = dhcp_bounds(address, pool, start_text, end_text)
         v4, v6 = dns_servers(dns_mode, dns_custom)
+        prefix = ipv6_choice(ipv6_mode, ipv6_custom)
+        first, last = ipv6_pool_bounds(prefix, ipv6_pool, ipv6_start, ipv6_end)
     except ShareError as exc:
         return str(exc)
     dns = "This computer" if not v4 and not v6 else ", ".join([*v4, *v6])
-    return f"Gateway {address}. DHCP {start} – {end}. DNS {dns}."
+    if prefix:
+        gateway = ipaddress.ip_interface(prefix).ip
+        ipv6 = f"IPv6 gateway {gateway}. DHCP {format_ipv6_hosts(prefix, first, last)}."
+    else:
+        ipv6 = f"IPv6 prefix from the internet connection. DHCP {format_ipv6_hosts('', first, last)}."
+    return f"IPv4 gateway {address}. DHCP {start} – {end}. DNS {dns}.\n{ipv6}"
 
 
 def networks_from_routes(route_text):
@@ -578,7 +697,7 @@ def apply_client_dns(v4_servers):
     _pkexec(command)
 
 
-def ensure_dhcp6(iface, upstream="", dns_v6=()):
+def ensure_dhcp6(iface, upstream="", dns_v6=(), prefix="", host_first=0x100, host_last=0x1FF):
     iface = _check_iface_name(iface)
     upstream = _check_iface_name(upstream) if upstream and upstream != iface else ""
     current = dhcp6_status()
@@ -589,6 +708,9 @@ def ensure_dhcp6(iface, upstream="", dns_v6=()):
     command = [str(binary), "--iface", iface]
     if upstream:
         command += ["--upstream", upstream]
+    if prefix:
+        command += ["--prefix", prefix]
+    command += ["--host-first", str(int(host_first)), "--host-last", str(int(host_last))]
     for addr in dns_v6:
         command += ["--dns", str(addr)]
     _pkexec(command)
@@ -816,10 +938,30 @@ def _blank_nm(value):
     return value
 
 
-def share_ip_args(address, pool, start_text, end_text, dns_mode, dns_custom, enable_ipv4, enable_ipv6):
-    """nmcli properties for the shared address, DHCP pool, and DNS."""
+def share_ip_args(
+    address,
+    pool,
+    start_text,
+    end_text,
+    dns_mode,
+    dns_custom,
+    enable_ipv4,
+    enable_ipv6,
+    ipv6_mode="auto",
+    ipv6_custom="",
+    ipv6_pool="standard",
+    ipv6_start="",
+    ipv6_end="",
+):
+    """nmcli properties for the shared address, DHCP pool, and DNS.
+
+    Also returns the IPv6 prefix (empty when it comes from the internet
+    connection) and the DHCPv6 host offsets inside that /64.
+    """
     v4, v6 = dns_servers(dns_mode, dns_custom) if enable_ipv4 or enable_ipv6 else ([], [])
     args = []
+    v6_prefix = ""
+    host_first, host_last = 0x100, 0x1FF
     if enable_ipv4:
         start, end = dhcp_bounds(address, pool, start_text, end_text)
         args += [
@@ -835,10 +977,21 @@ def share_ip_args(address, pool, start_text, end_text, dns_mode, dns_custom, ena
     else:
         args += ["ipv4.method", "disabled", "ipv4.addresses", "", "ipv4.shared-dhcp-range", ""]
     if enable_ipv6:
-        args += ["ipv6.method", "shared", "ipv6.may-fail", "yes"]
+        v6_prefix = ipv6_choice(ipv6_mode, ipv6_custom)
+        host_first, host_last = ipv6_pool_bounds(v6_prefix, ipv6_pool, ipv6_start, ipv6_end)
+        args += [
+            "ipv6.method",
+            "shared",
+            "ipv6.may-fail",
+            "yes",
+            "ipv6.addresses",
+            v6_prefix,
+            "ipv6.gateway",
+            "",
+        ]
     else:
         args += ["ipv6.method", "disabled"]
-    return args, v4, v6
+    return args, v4, v6, v6_prefix, host_first, host_last
 
 
 class Backend:
@@ -981,6 +1134,11 @@ class Backend:
         dhcp_end="",
         dns_mode="auto",
         dns_custom="",
+        ipv6_mode="auto",
+        ipv6_custom="",
+        ipv6_pool="standard",
+        ipv6_start="",
+        ipv6_end="",
     ):
         self._check_choice(target, source, enable_ipv4, enable_ipv6)
         if enable_ipv4:
@@ -990,9 +1148,25 @@ class Backend:
                 raise ShareError(
                     f"{address} overlaps {clash}, which is already used on this computer."
                 )
-        ip_args, v4_dns, v6_dns = share_ip_args(
-            address, dhcp_pool, dhcp_start, dhcp_end, dns_mode, dns_custom, enable_ipv4, enable_ipv6
+        ip_args, v4_dns, v6_dns, v6_prefix, host_first, host_last = share_ip_args(
+            address,
+            dhcp_pool,
+            dhcp_start,
+            dhcp_end,
+            dns_mode,
+            dns_custom,
+            enable_ipv4,
+            enable_ipv6,
+            ipv6_mode,
+            ipv6_custom,
+            ipv6_pool,
+            ipv6_start,
+            ipv6_end,
         )
+        if v6_prefix:
+            clash = address_overlaps(v6_prefix, _link_routes())
+            if clash:
+                raise ShareError(f"{v6_prefix} overlaps {clash}, which is already used on this computer.")
         apply_client_dns(v4_dns if enable_ipv4 else [])
         source_restore = self._prefer_source(source, target)
         uuid, created, previous = self._prepare_ethernet(target, enable_ipv4, enable_ipv6, address, ip_args)
@@ -1006,7 +1180,7 @@ class Backend:
                 "source_restore": source_restore,
             }
         )
-        self._sync_dhcp6(target, source, enable_ipv6, v6_dns)
+        self._sync_dhcp6(target, source, enable_ipv6, v6_dns, v6_prefix, host_first, host_last)
 
     def start_hotspot(
         self,
@@ -1026,6 +1200,11 @@ class Backend:
         dhcp_end="",
         dns_mode="auto",
         dns_custom="",
+        ipv6_mode="auto",
+        ipv6_custom="",
+        ipv6_pool="standard",
+        ipv6_start="",
+        ipv6_end="",
     ):
         self._check_choice(target, source, enable_ipv4, enable_ipv6, allow_same_radio)
         ssid = (ssid or "").strip()
@@ -1043,9 +1222,25 @@ class Backend:
                 raise ShareError(
                     f"{address} overlaps {clash}, which is already used on this computer."
                 )
-        ip_args, v4_dns, v6_dns = share_ip_args(
-            address, dhcp_pool, dhcp_start, dhcp_end, dns_mode, dns_custom, enable_ipv4, enable_ipv6
+        ip_args, v4_dns, v6_dns, v6_prefix, host_first, host_last = share_ip_args(
+            address,
+            dhcp_pool,
+            dhcp_start,
+            dhcp_end,
+            dns_mode,
+            dns_custom,
+            enable_ipv4,
+            enable_ipv6,
+            ipv6_mode,
+            ipv6_custom,
+            ipv6_pool,
+            ipv6_start,
+            ipv6_end,
         )
+        if v6_prefix:
+            clash = address_overlaps(v6_prefix, _link_routes())
+            if clash:
+                raise ShareError(f"{v6_prefix} overlaps {clash}, which is already used on this computer.")
         apply_client_dns(v4_dns if enable_ipv4 else [])
         source_restore = self._prefer_source(source, target)
         uuid = ""
@@ -1083,7 +1278,7 @@ class Backend:
                 "source_restore": source_restore,
             }
         )
-        self._sync_dhcp6(target, source, enable_ipv6, v6_dns)
+        self._sync_dhcp6(target, source, enable_ipv6, v6_dns, v6_prefix, host_first, host_last)
 
     def connect_wifi(self, iface, ssid, password, security="wpa2", band="auto", channel="0"):
         iface = (iface or "").strip()
@@ -1136,10 +1331,10 @@ class Backend:
                     pass
             raise
 
-    def _sync_dhcp6(self, iface, upstream, enabled, dns_v6=()):
+    def _sync_dhcp6(self, iface, upstream, enabled, dns_v6=(), prefix="", host_first=0x100, host_last=0x1FF):
         try:
             if enabled:
-                ensure_dhcp6(iface, upstream or "", dns_v6)
+                ensure_dhcp6(iface, upstream or "", dns_v6, prefix, host_first, host_last)
             else:
                 stop_dhcp6()
         except ShareError as exc:
@@ -1258,6 +1453,8 @@ class Backend:
                 "ipv4.dns": _blank_nm(existing.get("ipv4.dns")),
                 "ipv4.shared-dhcp-range": _blank_nm(existing.get("ipv4.shared-dhcp-range")),
                 "ipv6.method": existing.get("ipv6.method") or "auto",
+                "ipv6.addresses": _blank_nm(existing.get("ipv6.addresses")),
+                "ipv6.gateway": _blank_nm(existing.get("ipv6.gateway")),
                 "ipv6.dns": _blank_nm(existing.get("ipv6.dns")),
                 "ipv6.may-fail": existing.get("ipv6.may-fail") or "yes",
                 "connection.autoconnect": existing.get("connection.autoconnect") or "yes",
@@ -1550,6 +1747,11 @@ def apply_saved():
             dhcp_end=settings.get("dhcp_end") or "",
             dns_mode=settings.get("dns") or "auto",
             dns_custom=settings.get("dns_custom") or "",
+            ipv6_mode=settings.get("ipv6_prefix") or "auto",
+            ipv6_custom=settings.get("ipv6_address") or "",
+            ipv6_pool=settings.get("ipv6_pool") or "standard",
+            ipv6_start=settings.get("ipv6_start") or "",
+            ipv6_end=settings.get("ipv6_end") or "",
         )
     else:
         backend.start_wired(
@@ -1563,6 +1765,11 @@ def apply_saved():
             dhcp_end=settings.get("dhcp_end") or "",
             dns_mode=settings.get("dns") or "auto",
             dns_custom=settings.get("dns_custom") or "",
+            ipv6_mode=settings.get("ipv6_prefix") or "auto",
+            ipv6_custom=settings.get("ipv6_address") or "",
+            ipv6_pool=settings.get("ipv6_pool") or "standard",
+            ipv6_start=settings.get("ipv6_start") or "",
+            ipv6_end=settings.get("ipv6_end") or "",
         )
 
 
@@ -1607,14 +1814,47 @@ def _self_test():
         raise SystemExit("a host name was accepted as DNS")
     preview = network_preview("192.168.137.1/24", "standard", "", "", "google", "")
     assert "192.168.137.1/24" in preview and "8.8.8.8" in preview
+    assert parse_ipv6_prefix("fd42:4242:4242::/64") == "fd42:4242:4242::1/64"
+    assert ipv6_choice("auto") == ""
+    assert ipv6_pool_bounds("", "standard") == (0x100, 0x1FF)
+    assert ipv6_pool_bounds("fd42:4242:4242::1/64", "wide") == (0x2, 0xFFFF)
+    assert ipv6_pool_bounds("fd42:4242:4242::1/64", "small") == (0x100, 0x113)
+    assert ipv6_pool_bounds("fd42:4242:4242::1/64", "custom", "::20", "::40") == (0x20, 0x40)
+    try:
+        ipv6_pool_bounds("fd42:4242:4242::1/64", "custom", "::1", "::20")
+    except ShareError:
+        pass
+    else:
+        raise SystemExit("IPv6 gateway was accepted in the DHCP range")
+    try:
+        parse_ipv6_prefix("fe80::1/64")
+    except ShareError:
+        pass
+    else:
+        raise SystemExit("link-local IPv6 prefix was accepted")
     assert format_dns_choice([], []) == "This computer"
     assert format_dns_choice(["1.1.1.1", "1.0.0.1"], []) == "1.1.1.1, 1.0.0.1"
-    ip_args, got_v4, got_v6 = share_ip_args(
+    ip_args, got_v4, got_v6, v6_prefix, host_first, host_last = share_ip_args(
         "10.42.0.1/24", "standard", "", "", "quad9", "", True, True
     )
     assert "10.42.0.10,10.42.0.254" in ip_args
     assert "ipv4.dns" not in ip_args
+    assert "ipv6.dns" not in ip_args
+    assert v6_prefix == "" and host_first == 0x100 and host_last == 0x1FF
     assert got_v4[0] == "9.9.9.9" and got_v6[0].startswith("2620:")
+    fixed_args, _v4, _v6, fixed_prefix, _first, _last = share_ip_args(
+        "10.42.0.1/24",
+        "standard",
+        "",
+        "",
+        "auto",
+        "",
+        True,
+        True,
+        "fd42:4242:4242::1/64",
+    )
+    assert fixed_prefix == "fd42:4242:4242::1/64"
+    assert fixed_args[fixed_args.index("ipv6.addresses") + 1] == "fd42:4242:4242::1/64"
     try:
         parse_share_address("10.42.0.0/24")
     except ShareError:

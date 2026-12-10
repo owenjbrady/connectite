@@ -12,6 +12,7 @@ from backend import (
     BAND_24,
     BAND_5,
     DNS_OPTIONS,
+    IPV6_PRESETS,
     POOL_OPTIONS,
     SETTINGS_PATH,
     Backend,
@@ -102,8 +103,7 @@ class ShareWindow:
         self._dhcp6_attempted = False
         self._source_ids = []
         self._target_ids = []
-        self._device_types = {}
-        self._wifi_ifaces = []
+
 
         self.window = Gtk.ApplicationWindow(application=app, title=APP_NAME)
         self.window.set_default_size(520, 640)
@@ -124,7 +124,7 @@ class ShareWindow:
         about.connect("clicked", self._on_about)
         header.pack_end(about)
         self.help_button = Gtk.Button(label="Help")
-        self.help_button.set_tooltip_text("How to share a connection and join Wi-Fi")
+        self.help_button.set_tooltip_text("How to broadcast a network from Ethernet")
         self.help_button.connect("clicked", self._on_help)
         header.pack_end(self.help_button)
         self.header = header
@@ -171,19 +171,28 @@ class ShareWindow:
 
         self.source_combo = Gtk.ComboBoxText()
         root.pack_start(self._section("Internet to share", self.source_combo), False, False, 0)
-        self.source_hint = self._hint("Sharing follows this connection.")
+        self.source_hint = self._hint("Use Ethernet here. That connection is the internet coming in.")
         root.pack_start(self.source_hint, False, False, 0)
-        root.pack_start(self._join_section(), False, False, 0)
 
         self.target_combo = Gtk.ComboBoxText()
         self.target_combo.connect("changed", lambda *_: self._sync_mode())
         root.pack_start(self._section("Share over", self.target_combo), False, False, 0)
 
         self.hotspot_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.hotspot_box.pack_start(self._title("Broadcast network"), False, False, 0)
+        self.hotspot_box.pack_start(
+            self._hint(
+                "This is the Wi-Fi network Connectite broadcasts. "
+                "Choose Ethernet under Internet to share, then choose the Wi-Fi adapter under Share over."
+            ),
+            False,
+            False,
+            0,
+        )
         self.ssid_entry = Gtk.Entry()
         self.ssid_entry.set_text(self.settings.get("ssid") or "Connectite")
         self.ssid_entry.set_placeholder_text("Network name")
-        self.hotspot_box.pack_start(self._section("Hotspot name", self.ssid_entry), False, False, 0)
+        self.hotspot_box.pack_start(self._section("Network name", self.ssid_entry), False, False, 0)
         self.hotspot_security = self._choice_combo(
             SECURITY_OPTIONS, self.settings.get("security"), "wpa2"
         )
@@ -211,6 +220,8 @@ class ShareWindow:
         self.pass_entry.connect("icon-press", self._toggle_password)
         self.pass_row = self._section("Hotspot password", self.pass_entry)
         self.hotspot_box.pack_start(self.pass_row, False, False, 0)
+        # Shown only while Share over is a Wi-Fi adapter. show_all skips it.
+        self.hotspot_box.set_no_show_all(True)
         root.pack_start(self.hotspot_box, False, False, 0)
 
         self.warn_label = self._hint("")
@@ -268,15 +279,47 @@ class ShareWindow:
         expander.set_expanded(True)
         network_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         network_box.set_margin_top(6)
-        network_box.pack_start(self._section("IP range", self.address_choice), False, False, 0)
+        network_box.pack_start(self._section("IPv4 range", self.address_choice), False, False, 0)
         network_box.pack_start(self.address_row, False, False, 0)
-        network_box.pack_start(self._section("DHCP pool", self.pool_choice), False, False, 0)
+        network_box.pack_start(self._section("IPv4 DHCP pool", self.pool_choice), False, False, 0)
         network_box.pack_start(self.pool_custom_row, False, False, 0)
+        saved_v6 = self.settings.get("ipv6_prefix") or "auto"
+        v6_ids = {item_id for item_id, _label in IPV6_PRESETS}
+        if saved_v6 not in v6_ids:
+            saved_v6 = "custom"
+        self.ipv6_choice = self._choice_combo(IPV6_PRESETS, saved_v6, "auto")
+        self.ipv6_choice.connect("changed", self._update_network)
+        self.ipv6_entry = Gtk.Entry()
+        self.ipv6_entry.set_text(self.settings.get("ipv6_address") or "")
+        self.ipv6_entry.set_placeholder_text("fd42:4242:4242::1/64")
+        self.ipv6_entry.connect("changed", self._update_network)
+        self.ipv6_row = self._section("Custom IPv6 prefix", self.ipv6_entry)
+        self.ipv6_pool = self._choice_combo(POOL_OPTIONS, self.settings.get("ipv6_pool"), "standard")
+        self.ipv6_pool.connect("changed", self._update_network)
+        ipv6_pool_row = Gtk.Box(spacing=8)
+        self.ipv6_start = Gtk.Entry()
+        self.ipv6_start.set_placeholder_text("::100")
+        self.ipv6_start.set_text(self.settings.get("ipv6_start") or "")
+        self.ipv6_start.connect("changed", self._update_network)
+        self.ipv6_end = Gtk.Entry()
+        self.ipv6_end.set_placeholder_text("::1ff")
+        self.ipv6_end.set_text(self.settings.get("ipv6_end") or "")
+        self.ipv6_end.connect("changed", self._update_network)
+        ipv6_pool_row.pack_start(self.ipv6_start, True, True, 0)
+        ipv6_pool_row.pack_start(self.ipv6_end, True, True, 0)
+        self.ipv6_pool_row = self._section("IPv6 DHCP addresses", ipv6_pool_row)
+        network_box.pack_start(self._section("IPv6 range", self.ipv6_choice), False, False, 0)
+        network_box.pack_start(self.ipv6_row, False, False, 0)
+        network_box.pack_start(self._section("IPv6 DHCP pool", self.ipv6_pool), False, False, 0)
+        network_box.pack_start(self.ipv6_pool_row, False, False, 0)
         network_box.pack_start(self._section("DNS", self.dns_choice), False, False, 0)
         network_box.pack_start(self.dns_row, False, False, 0)
         network_box.pack_start(self.network_hint, False, False, 0)
         network_box.pack_start(
-            self._hint("Used the next time sharing starts. A share that is already running keeps its current range and DNS."),
+            self._hint(
+                "Used the next time sharing starts. A share that is already running keeps its current IPv4 range, IPv6 range, and DNS. "
+                "From the internet connection gives devices a public IPv6 prefix. A chosen IPv6 range is a private network."
+            ),
             False,
             False,
             0,
@@ -328,10 +371,8 @@ class ShareWindow:
         root.pack_start(client_box, True, True, 0)
 
         self.window.show_all()
-        self.hotspot_box.hide()
         self.warn_label.hide()
         self._show_secret(self.pass_row, self.hotspot_security.get_active_id())
-        self._show_secret(self.join_pass_row, self.join_security.get_active_id())
         self._update_network()
         self._refresh()
         from gi.repository import GLib
@@ -356,51 +397,6 @@ class ShareWindow:
         box.pack_start(widget, False, False, 0)
         return box
 
-    def _join_section(self):
-        self.join_expander = self.Gtk.Expander(label="Connect to a Wi-Fi network")
-        join_box = self.Gtk.Box(orientation=self.Gtk.Orientation.VERTICAL, spacing=8)
-        join_box.set_margin_top(8)
-        join_box.pack_start(
-            self._hint("Join a network on the Wi-Fi adapter. This leaves the network it is using now."),
-            False,
-            False,
-            0,
-        )
-        self.join_ssid = self.Gtk.Entry()
-        self.join_ssid.set_text(self.settings.get("join_ssid") or "")
-        self.join_ssid.set_placeholder_text("Network name")
-        join_box.pack_start(self._section("Network name", self.join_ssid), False, False, 0)
-        self.join_security = self._choice_combo(
-            SECURITY_OPTIONS, self.settings.get("join_security"), "wpa2"
-        )
-        self.join_security.connect("changed", self._on_join_security)
-        join_box.pack_start(self._section("Encryption", self.join_security), False, False, 0)
-        self.join_band = self._choice_combo(BAND_OPTIONS, self.settings.get("join_band"), "auto")
-        self.join_band.connect("changed", self._on_join_band)
-        join_box.pack_start(self._section("Frequency", self.join_band), False, False, 0)
-        self.join_channel = self.Gtk.ComboBoxText()
-        self._refill_channels(
-            self.join_channel,
-            self.join_band.get_active_id(),
-            str(self.settings.get("join_channel") or "0"),
-        )
-        join_box.pack_start(self._section("Channel", self.join_channel), False, False, 0)
-        self.join_pass = self.Gtk.Entry()
-        self.join_pass.set_text(self.settings.get("join_password") or "")
-        self.join_pass.set_visibility(True)
-        self.join_pass.set_placeholder_text("Password, at least 8 characters")
-        self.join_pass.set_icon_from_icon_name(
-            self.Gtk.EntryIconPosition.SECONDARY, "view-conceal-symbolic"
-        )
-        self.join_pass.connect("icon-press", self._toggle_password)
-        self.join_pass_row = self._section("Password", self.join_pass)
-        join_box.pack_start(self.join_pass_row, False, False, 0)
-        self.join_button = self.Gtk.Button(label="Connect")
-        self.join_button.connect("clicked", self._on_join)
-        join_box.pack_start(self.join_button, False, False, 0)
-        self.join_expander.add(join_box)
-        return self.join_expander
-
     def _chosen_address(self):
         choice = self.address_choice.get_active_id() or "custom"
         if choice == "custom":
@@ -411,18 +407,13 @@ class ShareWindow:
         custom_address = (self.address_choice.get_active_id() or "") == "custom"
         custom_pool = (self.pool_choice.get_active_id() or "") == "custom"
         custom_dns = (self.dns_choice.get_active_id() or "") == "custom"
-        if custom_address:
-            self.address_row.show()
-        else:
-            self.address_row.hide()
-        if custom_pool:
-            self.pool_custom_row.show()
-        else:
-            self.pool_custom_row.hide()
-        if custom_dns:
-            self.dns_row.show()
-        else:
-            self.dns_row.hide()
+        custom_v6 = (self.ipv6_choice.get_active_id() or "") == "custom"
+        custom_v6_pool = (self.ipv6_pool.get_active_id() or "") == "custom"
+        self.address_row.set_visible(custom_address)
+        self.pool_custom_row.set_visible(custom_pool)
+        self.dns_row.set_visible(custom_dns)
+        self.ipv6_row.set_visible(custom_v6)
+        self.ipv6_pool_row.set_visible(custom_v6_pool)
         self.network_hint.set_text(
             network_preview(
                 self._chosen_address(),
@@ -431,6 +422,11 @@ class ShareWindow:
                 self.dhcp_end.get_text(),
                 self.dns_choice.get_active_id() or "auto",
                 self.dns_entry.get_text(),
+                self.ipv6_choice.get_active_id() or "auto",
+                self.ipv6_entry.get_text(),
+                self.ipv6_pool.get_active_id() or "standard",
+                self.ipv6_start.get_text(),
+                self.ipv6_end.get_text(),
             )
         )
 
@@ -469,12 +465,6 @@ class ShareWindow:
 
     def _on_hotspot_band(self, combo):
         self._refill_channels(self.hotspot_channel, combo.get_active_id())
-
-    def _on_join_security(self, combo):
-        self._show_secret(self.join_pass_row, combo.get_active_id())
-
-    def _on_join_band(self, combo):
-        self._refill_channels(self.join_channel, combo.get_active_id())
 
     def _finish_channel(self, channel, band, hold):
         channel.set_sensitive((not hold) and band.get_active_id() in {"bg", "a"})
@@ -574,7 +564,10 @@ class ShareWindow:
         source = self._selected(self.source_combo, self._source_ids)
         wifi = target.startswith("wifi:")
         if wifi:
-            self.hotspot_box.show()
+            if not self.hotspot_box.get_visible():
+                self.hotspot_box.set_no_show_all(False)
+                self.hotspot_box.show_all()
+                self._show_secret(self.pass_row, self.hotspot_security.get_active_id())
         else:
             self.hotspot_box.hide()
         same = bool(wifi and source and target.split(":", 1)[-1] == source)
@@ -612,8 +605,6 @@ class ShareWindow:
         if not snap:
             return False
         devices = snap["devices"]
-        self._device_types = {device["iface"]: device["type"] for device in devices}
-        self._wifi_ifaces = [device["iface"] for device in devices if device["type"] == "wifi"]
         sources = [
             d
             for d in devices
@@ -643,8 +634,9 @@ class ShareWindow:
             kind = "wifi" if sharing["type"] == "wifi" else "ethernet"
             preferred_target = f"{kind}:{sharing['iface']}"
         elif not preferred_target:
+            wifi_targets = [item[0] for item in targets if item[0].startswith("wifi:")]
             ethernet_targets = [item[0] for item in targets if item[0].startswith("ethernet:")]
-            preferred_target = ethernet_targets[0] if ethernet_targets else ""
+            preferred_target = wifi_targets[0] if wifi_targets else (ethernet_targets[0] if ethernet_targets else "")
         self._target_ids = self._fill_combo(
             self.target_combo, self._target_ids, targets, preferred_target
         )
@@ -686,16 +678,9 @@ class ShareWindow:
             self.ipv4_check,
             self.ipv6_check,
             self.address_entry,
-            self.join_ssid,
-            self.join_pass,
-            self.join_security,
-            self.join_band,
-            self.join_channel,
-            self.join_button,
         ):
             widget.set_sensitive(not hold)
         self._finish_channel(self.hotspot_channel, self.hotspot_band, hold)
-        self._finish_channel(self.join_channel, self.join_band, hold)
         self.button.set_sensitive(not self._busy)
         style = self.button.get_style_context()
         if locked:
@@ -711,8 +696,9 @@ class ShareWindow:
         self.header.set_subtitle("Not sharing")
         self.status_title.set_markup("<b>Not sharing</b>")
         self.status_body.set_text(
-            "Choose the adapter to share over, then start. "
-            "On a router, use the WAN port so it can take an address."
+            "Choose Ethernet under Internet to share and the Wi-Fi adapter under Share over. "
+            "Set the broadcast network, then start. "
+            "To feed a router instead, choose the USB Ethernet adapter and use its WAN port."
         )
         self.store.clear()
         self.empty_clients.show()
@@ -789,11 +775,11 @@ class ShareWindow:
             "security": self.hotspot_security.get_active_id() or "wpa2",
             "band": self.hotspot_band.get_active_id() or "auto",
             "channel": self.hotspot_channel.get_active_id() or "0",
-            "join_ssid": self.join_ssid.get_text().strip(),
-            "join_password": self.join_pass.get_text(),
-            "join_security": self.join_security.get_active_id() or "wpa2",
-            "join_band": self.join_band.get_active_id() or "auto",
-            "join_channel": self.join_channel.get_active_id() or "0",
+            "ipv6_prefix": self.ipv6_choice.get_active_id() or "auto",
+            "ipv6_address": self.ipv6_entry.get_text().strip(),
+            "ipv6_pool": self.ipv6_pool.get_active_id() or "standard",
+            "ipv6_start": self.ipv6_start.get_text().strip(),
+            "ipv6_end": self.ipv6_end.get_text().strip(),
             "autostart": self.autostart.get_active(),
         }
         return settings
@@ -842,6 +828,11 @@ class ShareWindow:
                     dhcp_end=settings["dhcp_end"],
                     dns_mode=settings["dns"],
                     dns_custom=settings["dns_custom"],
+                    ipv6_mode=settings["ipv6_prefix"],
+                    ipv6_custom=settings["ipv6_address"],
+                    ipv6_pool=settings["ipv6_pool"],
+                    ipv6_start=settings["ipv6_start"],
+                    ipv6_end=settings["ipv6_end"],
                 )
             else:
                 self.backend.start_wired(
@@ -855,6 +846,11 @@ class ShareWindow:
                     dhcp_end=settings["dhcp_end"],
                     dns_mode=settings["dns"],
                     dns_custom=settings["dns_custom"],
+                    ipv6_mode=settings["ipv6_prefix"],
+                    ipv6_custom=settings["ipv6_address"],
+                    ipv6_pool=settings["ipv6_pool"],
+                    ipv6_start=settings["ipv6_start"],
+                    ipv6_end=settings["ipv6_end"],
                 )
 
         self._run("Starting…", work)
@@ -873,48 +869,9 @@ class ShareWindow:
         dialog.destroy()
         return response == self.Gtk.ResponseType.OK
 
-    def _join_iface(self):
-        source = self._selected(self.source_combo, self._source_ids)
-        if self._device_types.get(source) == "wifi":
-            return source
-        if self._wifi_ifaces:
-            return self._wifi_ifaces[0]
-        return ""
-
-    def _on_join(self, _button):
-        if self._sharing or self._busy:
-            return
-        ssid = self.join_ssid.get_text().strip()
-        security = self.join_security.get_active_id() or "wpa2"
-        band = self.join_band.get_active_id() or "auto"
-        channel = self.join_channel.get_active_id() or "0"
-        password = "" if security in {"open", "owe"} else self.join_pass.get_text()
-        if not ssid:
-            self._show_error("Enter a network name.")
-            return
-        iface = self._join_iface()
-        if not iface:
-            self._show_error("No Wi-Fi adapter is available.")
-            return
-        if not self._confirm(
-            f"Connect to {ssid}?",
-            "The computer will leave its current Wi-Fi network and use these encryption and frequency settings.",
-            "Connect",
-        ):
-            return
-        settings = self._collect_settings()
-        save_settings(settings)
-        self.settings = settings
-
-        def work():
-            self.backend.connect_wifi(iface, ssid, password, security, band, channel)
-
-        self._run("Connecting…", work)
-
     def _run(self, message, func):
         self._busy = True
         self.button.set_sensitive(False)
-        self.join_button.set_sensitive(False)
         self.header.set_subtitle(message)
         self.info.hide()
 
