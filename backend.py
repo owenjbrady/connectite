@@ -1,9 +1,9 @@
 """Share this computer's internet with NetworkManager.
 
-Wired sharing turns an Ethernet adapter into a small router: DHCP, NAT, and
-IPv6 prefix delegation. A Wi-Fi hotspot broadcasts a network from another
-adapter, usually Ethernet, with WPA2, WPA3, Enhanced Open, or Open, on
-2.4 GHz or 5 GHz.
+Connectite is the router. WAN is the internet coming in, or no internet at
+all. LAN is the Wi-Fi broadcast or the Ethernet adapter going out. The LAN
+keeps DHCP, DNS names, a clock, and a status page. A Wi-Fi broadcast uses
+WPA2, WPA3, Enhanced Open, or Open, on 2.4 GHz or 5 GHz.
 """
 
 from __future__ import annotations
@@ -23,6 +23,9 @@ SETTINGS_PATH = CONFIG_DIR / "settings.json"
 STATE_PATH = CONFIG_DIR / "state.json"
 DHCP6_ERROR = CONFIG_DIR / "dhcp6-error.txt"
 DHCP6_STATUS = Path("/run/connectite/ipv6-dhcp.json")
+ROUTER_STATUS = Path("/run/connectite/router.json")
+LOCAL_WAN = "none"
+LOCAL_IPV6 = "fd42:4242:4242::1/64"
 DHCP6_LIBEXEC = (
     Path("/usr/local/libexec/connectite-ipv6-dhcp"),
     Path("/usr/libexec/connectite-ipv6-dhcp"),
@@ -39,6 +42,8 @@ NEIGH_STATES = {
 }
 ACTIVATED_RE = re.compile(r"activated with '([0-9a-fA-F-]{36})'")
 OUI_RE = re.compile(r"^([0-9A-F]{2}-[0-9A-F]{2}-[0-9A-F]{2})\s+\(hex\)\s+(.+?)\s*$")
+MAC_RE = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
+LAN_NAME_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$")
 
 
 class ShareError(Exception):
@@ -105,12 +110,18 @@ def load_settings():
         "band": "auto",
         "channel": "0",
         "autostart": False,
+        "stay_awake": True,
+        "reservations": [],
     }
     try:
         saved = json.loads(SETTINGS_PATH.read_text())
     except (OSError, json.JSONDecodeError):
         saved = {}
     defaults.update({k: saved[k] for k in defaults if k in saved})
+    if not isinstance(defaults.get("reservations"), list):
+        defaults["reservations"] = []
+    else:
+        defaults["reservations"] = [row for row in defaults["reservations"] if isinstance(row, dict)]
     return defaults
 
 
@@ -271,6 +282,102 @@ def format_dns_choice(v4, v6):
     if not servers:
         return "This computer"
     return ", ".join(servers)
+
+
+def wan_iface(source):
+    """Real WAN adapter, or '' when the LAN has no internet."""
+    source = (source or "").strip()
+    if source in {"", LOCAL_WAN}:
+        return ""
+    return source
+
+
+def effective_ipv6_mode(mode, source):
+    """A LAN with no internet gets a private prefix when IPv6 is left on automatic."""
+    mode = mode or "auto"
+    if wan_iface(source) or mode != "auto":
+        return mode
+    return LOCAL_IPV6
+
+
+def normalize_mac(text):
+    raw = (text or "").strip().lower().replace("-", ":")
+    if not MAC_RE.match(raw):
+        raise ShareError("Use a device MAC address such as f0:2f:74:91:43:50.")
+    return raw
+
+
+def normalize_lan_name(text):
+    name = (text or "").strip().lower().replace(" ", "")
+    if not name:
+        return ""
+    if name.endswith(".lan"):
+        name = name[: -len(".lan")]
+    if not LAN_NAME_RE.match(name) or name == "connectite":
+        raise ShareError("Use a short name such as asus. The device is then asus.lan.")
+    return name
+
+
+def normalize_reservations(items, cidr):
+    """Pinned LAN addresses. Each MAC, address, and name is used once."""
+    iface = ipaddress.ip_interface(parse_share_address(cidr))
+    network = iface.network
+    cleaned = []
+    macs = set()
+    ips = set()
+    names = set()
+    for item in items or []:
+        if not isinstance(item, dict):
+            raise ShareError("A pinned address is incomplete.")
+        mac = normalize_mac(item.get("mac"))
+        try:
+            ip = ipaddress.IPv4Address(str(item.get("ip") or "").strip())
+        except ValueError as exc:
+            raise ShareError("A pinned address has to be an IPv4 address on the LAN.") from exc
+        if ip not in network or ip in {network.network_address, network.broadcast_address, iface.ip}:
+            raise ShareError(f"{ip} is outside the addresses devices can use.")
+        name = normalize_lan_name(item.get("name"))
+        if mac in macs or ip in ips or (name and name in names):
+            raise ShareError("Each device, address, and name can be pinned once.")
+        macs.add(mac)
+        ips.add(ip)
+        if name:
+            names.add(name)
+        cleaned.append({"mac": mac, "ip": str(ip), "name": name})
+    return cleaned
+
+
+def format_bytes(count):
+    value = float(int(count))
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if value < 1000 or unit == "TB":
+            if unit == "B":
+                return f"{int(value)} B"
+            return f"{value:.1f} {unit}"
+        value /= 1000
+    return f"{int(count)} B"
+
+
+def _iface_bytes(iface):
+    base = Path("/sys/class/net") / iface / "statistics"
+    try:
+        rx = int((base / "rx_bytes").read_text())
+        tx = int((base / "tx_bytes").read_text())
+    except (OSError, ValueError):
+        return 0, 0
+    return rx, tx
+
+
+def _default_route():
+    text = run(["ip", "-4", "route", "show", "default"])
+    for line in text.splitlines():
+        parts = line.split()
+        if not parts or parts[0] != "default" or "dev" not in parts:
+            continue
+        gateway = parts[2] if len(parts) > 2 and parts[1] == "via" else ""
+        iface = parts[parts.index("dev") + 1]
+        return iface, gateway
+    return "", ""
 
 
 def active_client_dns():
@@ -681,20 +788,97 @@ def _dhcp6_program():
     return binary
 
 
-def apply_client_dns(v4_servers):
-    """Tell the IPv4 DHCP server which DNS addresses to hand out.
+def apply_lan_dhcp(v4_servers, reservations, gateway):
+    """Write LAN DHCP options. An empty request removes the file.
 
-    An empty list removes a previous choice and leaves clients using this computer.
-    Nothing is written when that is already the case.
+    Nothing is written when there is nothing to say and the file is already gone.
     """
     servers = [str(ipaddress.IPv4Address(addr)) for addr in v4_servers]
-    if not servers and not CLIENT_DNS_FILE.exists():
+    gateway = str(ipaddress.IPv4Address(gateway)) if gateway else ""
+    if not servers and not reservations and not gateway and not CLIENT_DNS_FILE.exists():
         return
     binary = _dhcp6_program()
     command = [str(binary), "--client-dns"]
     for addr in servers:
         command += ["--client-dns-server", addr]
+    for row in reservations:
+        command += ["--dhcp-host", f"{row['mac']},{row['ip']},{row.get('name') or ''}"]
+    if gateway:
+        command += ["--lan-gateway", gateway]
     _pkexec(command)
+
+
+def _router_pid_ok(pid):
+    if not pid or pid <= 0:
+        return False
+    try:
+        command = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode()
+    except OSError:
+        return False
+    return "--router" in command and ("ipv6dhcp.py" in command or "connectite-ipv6-dhcp" in command)
+
+
+def router_status():
+    try:
+        data = json.loads(ROUTER_STATUS.read_text())
+        pid = int(data.get("pid") or 0)
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        return {"running": False}
+    if not _router_pid_ok(pid):
+        return {"running": False}
+    data["running"] = True
+    return data
+
+
+def _write_router_error(message):
+    path = CONFIG_DIR / "router-error.txt"
+    if not message:
+        path.unlink(missing_ok=True)
+        return
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    path.write_text(str(message) + "\n")
+    path.chmod(0o600)
+
+
+def ensure_router(lan_ip, stay_awake=True):
+    """Hold the machine awake and serve the LAN clock and status page."""
+    lan_ip = str(ipaddress.IPv4Address(lan_ip)) if lan_ip else ""
+    current = router_status()
+    if (
+        current.get("running")
+        and (current.get("lan") or "") == lan_ip
+        and bool(current.get("stay_awake")) == bool(stay_awake)
+    ):
+        _write_router_error("")
+        return
+    if current.get("running"):
+        stop_router()
+    binary = _dhcp6_program()
+    command = [str(binary), "--router"]
+    if lan_ip:
+        command += ["--lan-address", lan_ip]
+    if stay_awake:
+        command.append("--stay-awake")
+    _pkexec(command)
+    for _ in range(20):
+        if router_status().get("running"):
+            _write_router_error("")
+            return
+        time.sleep(0.25)
+    _write_router_error("The router services did not start.")
+    raise ShareError("The router services did not start.")
+
+
+def stop_router():
+    if not router_status().get("running"):
+        return
+    binary = dhcp6_binary()
+    if binary is None:
+        return
+    try:
+        _pkexec([str(binary), "--router-stop"], timeout=40)
+    except ShareError:
+        return
 
 
 def ensure_dhcp6(iface, upstream="", dns_v6=(), prefix="", host_first=0x100, host_last=0x1FF):
@@ -997,6 +1181,26 @@ def share_ip_args(
 class Backend:
     def __init__(self):
         self._vendors = {}
+        self._wan_cache = None
+
+    def _wan_reaches(self, iface, gateway):
+        key = (iface, gateway)
+        now = time.time()
+        if self._wan_cache and self._wan_cache[0] == key and now - self._wan_cache[1] < 15:
+            return self._wan_cache[2]
+        ok = False
+        if iface and gateway:
+            try:
+                proc = subprocess.run(
+                    ["ping", "-n", "-c", "1", "-W", "1", "-I", iface, gateway],
+                    capture_output=True,
+                    check=False,
+                )
+                ok = proc.returncode == 0
+            except OSError:
+                ok = False
+        self._wan_cache = (key, now, ok)
+        return ok
 
     def snapshot(self):
         devices_text = run(["nmcli", "-t", "device", "show"])
@@ -1072,6 +1276,40 @@ class Backend:
                     "security_label": _security_label(device, fields),
                     "frequency_label": _frequency_label(device, fields),
                 }
+                wan_dev, wan_gw = _default_route()
+                if not wan_dev or wan_dev == device["iface"]:
+                    sharing["wan_iface"] = ""
+                    sharing["wan_text"] = "WAN       local network only"
+                else:
+                    sharing["wan_iface"] = wan_dev
+                    reached = self._wan_reaches(wan_dev, wan_gw)
+                    via = f" via {wan_gw}" if wan_gw else ""
+                    state = "passing traffic" if reached else "no reply from the gateway"
+                    sharing["wan_text"] = f"WAN       {wan_dev}{via}  {state}"
+                lan_rx, lan_tx = _iface_bytes(device["iface"])
+                sharing["traffic"] = (
+                    f"LAN data  received {format_bytes(lan_rx)}, sent {format_bytes(lan_tx)} since boot"
+                )
+                if sharing["wan_iface"]:
+                    wan_rx, wan_tx = _iface_bytes(sharing["wan_iface"])
+                    sharing["wan_data"] = (
+                        f"WAN data  received {format_bytes(wan_rx)}, sent {format_bytes(wan_tx)} since boot"
+                    )
+                info = router_status()
+                if info.get("running"):
+                    parts = []
+                    if info.get("stay_awake"):
+                        parts.append("awake")
+                    if info.get("ntp"):
+                        parts.append("clock")
+                    if info.get("page"):
+                        parts.append("status page")
+                    sharing["router_text"] = "Router    " + ", ".join(parts) if parts else "Router    running"
+                else:
+                    try:
+                        sharing["router_error"] = (CONFIG_DIR / "router-error.txt").read_text().strip()
+                    except OSError:
+                        sharing["router_error"] = ""
         default_iface = _default_iface()
         clients = []
         if sharing:
@@ -1139,8 +1377,14 @@ class Backend:
         ipv6_pool="standard",
         ipv6_start="",
         ipv6_end="",
+        reservations=None,
+        stay_awake=True,
     ):
+        ipv6_mode = effective_ipv6_mode(ipv6_mode, source)
+        source = wan_iface(source)
         self._check_choice(target, source, enable_ipv4, enable_ipv6)
+        clean = []
+        gateway = ""
         if enable_ipv4:
             address = parse_share_address(address)
             clash = address_overlaps(address, _link_routes())
@@ -1148,6 +1392,8 @@ class Backend:
                 raise ShareError(
                     f"{address} overlaps {clash}, which is already used on this computer."
                 )
+            clean = normalize_reservations(reservations or [], address)
+            gateway = address.split("/", 1)[0]
         ip_args, v4_dns, v6_dns, v6_prefix, host_first, host_last = share_ip_args(
             address,
             dhcp_pool,
@@ -1167,7 +1413,7 @@ class Backend:
             clash = address_overlaps(v6_prefix, _link_routes())
             if clash:
                 raise ShareError(f"{v6_prefix} overlaps {clash}, which is already used on this computer.")
-        apply_client_dns(v4_dns if enable_ipv4 else [])
+        apply_lan_dhcp(v4_dns if enable_ipv4 else [], clean, gateway)
         source_restore = self._prefer_source(source, target)
         uuid, created, previous = self._prepare_ethernet(target, enable_ipv4, enable_ipv6, address, ip_args)
         run(["nmcli", "connection", "up", uuid])
@@ -1181,6 +1427,7 @@ class Backend:
             }
         )
         self._sync_dhcp6(target, source, enable_ipv6, v6_dns, v6_prefix, host_first, host_last)
+        self._sync_router(gateway, stay_awake)
 
     def start_hotspot(
         self,
@@ -1205,7 +1452,11 @@ class Backend:
         ipv6_pool="standard",
         ipv6_start="",
         ipv6_end="",
+        reservations=None,
+        stay_awake=True,
     ):
+        ipv6_mode = effective_ipv6_mode(ipv6_mode, source)
+        source = wan_iface(source)
         self._check_choice(target, source, enable_ipv4, enable_ipv6, allow_same_radio)
         ssid = (ssid or "").strip()
         if not ssid:
@@ -1215,6 +1466,8 @@ class Backend:
         security = normalize_security(security)
         radio = band_args(band, channel)
         secret = security_args(security, password)
+        clean = []
+        gateway = ""
         if enable_ipv4:
             address = parse_share_address(address)
             clash = address_overlaps(address, _link_routes())
@@ -1222,6 +1475,8 @@ class Backend:
                 raise ShareError(
                     f"{address} overlaps {clash}, which is already used on this computer."
                 )
+            clean = normalize_reservations(reservations or [], address)
+            gateway = address.split("/", 1)[0]
         ip_args, v4_dns, v6_dns, v6_prefix, host_first, host_last = share_ip_args(
             address,
             dhcp_pool,
@@ -1241,7 +1496,7 @@ class Backend:
             clash = address_overlaps(v6_prefix, _link_routes())
             if clash:
                 raise ShareError(f"{v6_prefix} overlaps {clash}, which is already used on this computer.")
-        apply_client_dns(v4_dns if enable_ipv4 else [])
+        apply_lan_dhcp(v4_dns if enable_ipv4 else [], clean, gateway)
         source_restore = self._prefer_source(source, target)
         uuid = ""
         try:
@@ -1279,6 +1534,7 @@ class Backend:
             }
         )
         self._sync_dhcp6(target, source, enable_ipv6, v6_dns, v6_prefix, host_first, host_last)
+        self._sync_router(gateway, stay_awake)
 
     def connect_wifi(self, iface, ssid, password, security="wpa2", band="auto", channel="0"):
         iface = (iface or "").strip()
@@ -1340,13 +1596,26 @@ class Backend:
         except ShareError as exc:
             _write_dhcp6_error(str(exc))
 
+    def _sync_router(self, gateway, stay_awake):
+        try:
+            if gateway or stay_awake:
+                ensure_router(gateway, stay_awake=stay_awake)
+            else:
+                stop_router()
+        except ShareError as exc:
+            _write_router_error(str(exc))
+
     def stop(self):
         try:
             stop_dhcp6()
         except ShareError:
             pass
         try:
-            apply_client_dns([])
+            stop_router()
+        except ShareError:
+            pass
+        try:
+            apply_lan_dhcp([], [], "")
         except ShareError:
             pass
         state = load_state()
@@ -1752,6 +2021,8 @@ def apply_saved():
             ipv6_pool=settings.get("ipv6_pool") or "standard",
             ipv6_start=settings.get("ipv6_start") or "",
             ipv6_end=settings.get("ipv6_end") or "",
+            reservations=settings.get("reservations") or [],
+            stay_awake=bool(settings.get("stay_awake", True)),
         )
     else:
         backend.start_wired(
@@ -1770,6 +2041,8 @@ def apply_saved():
             ipv6_pool=settings.get("ipv6_pool") or "standard",
             ipv6_start=settings.get("ipv6_start") or "",
             ipv6_end=settings.get("ipv6_end") or "",
+            reservations=settings.get("reservations") or [],
+            stay_awake=bool(settings.get("stay_awake", True)),
         )
 
 
@@ -1832,6 +2105,23 @@ def _self_test():
         pass
     else:
         raise SystemExit("link-local IPv6 prefix was accepted")
+    assert wan_iface("none") == ""
+    assert wan_iface("wlp3s0") == "wlp3s0"
+    assert effective_ipv6_mode("auto", "none") == "fd42:4242:4242::1/64"
+    assert effective_ipv6_mode("auto", "wlp3s0") == "auto"
+    assert effective_ipv6_mode("fd00:10:42::1/64", "none") == "fd00:10:42::1/64"
+    pinned = normalize_reservations(
+        [{"mac": "F0-2F-74-91-43-50", "ip": "10.42.0.50", "name": "asus"}],
+        "10.42.0.1/24",
+    )
+    assert pinned == [{"mac": "f0:2f:74:91:43:50", "ip": "10.42.0.50", "name": "asus"}]
+    try:
+        normalize_reservations([{"mac": "f0:2f:74:91:43:50", "ip": "10.42.0.1", "name": "gw"}], "10.42.0.1/24")
+    except ShareError:
+        pass
+    else:
+        raise SystemExit("the gateway was accepted as a pinned address")
+    assert format_bytes(1500) == "1.5 KB"
     assert format_dns_choice([], []) == "This computer"
     assert format_dns_choice(["1.1.1.1", "1.0.0.1"], []) == "1.1.1.1, 1.0.0.1"
     ip_args, got_v4, got_v6, v6_prefix, host_first, host_last = share_ip_args(

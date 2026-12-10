@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import html
 import ipaddress
 import json
 import os
@@ -71,6 +72,9 @@ STATUS_CODE = {
 RUN_DIR = Path("/run/connectite")
 PID_PATH = RUN_DIR / "ipv6-dhcp.pid"
 STATUS_PATH = RUN_DIR / "ipv6-dhcp.json"
+ROUTER_PID = RUN_DIR / "router.pid"
+ROUTER_STATUS = RUN_DIR / "router.json"
+ROUTER_LOG = RUN_DIR / "router.log"
 LEASE_PATH = Path("/var/lib/connectite/dhcp6.json")
 LOG_PATH = RUN_DIR / "dhcp6.log"
 LIBEXEC = Path("/usr/local/libexec/connectite-ipv6-dhcp")
@@ -721,10 +725,40 @@ def client_dns_config(addresses):
     return "\n".join(lines) + "\n"
 
 
-def write_client_dns(addresses):
+def lan_dhcp_config(addresses, hosts, gateway):
+    """dnsmasq lines for DNS, pinned devices, LAN names, and the clock."""
+    lines = []
+    base = client_dns_config(addresses)
+    if base:
+        lines.extend(base.rstrip("\n").splitlines())
+    gateway = str(gateway or "").strip()
+    if gateway:
+        parsed = ipaddress.IPv4Address(gateway)
+        lines.append("domain=lan")
+        lines.append(f"address=/connectite.lan/{parsed}")
+        lines.append(f"dhcp-option=option:ntp-server,{parsed}")
+    for mac, ip, name in hosts:
+        mac = str(mac).strip().lower()
+        ip = str(ipaddress.IPv4Address(str(ip).strip()))
+        name = str(name or "").strip().lower()
+        if not re.fullmatch(r"([0-9a-f]{2}:){5}[0-9a-f]{2}", mac):
+            raise ValueError("Pinned device MAC is not usable.")
+        row = f"dhcp-host={mac},{ip}"
+        if name:
+            if not re.fullmatch(r"[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?", name):
+                raise ValueError("Pinned device name is not usable.")
+            row += f",{name}"
+            lines.append(f"address=/{name}.lan/{ip}")
+        lines.append(row)
+    if not lines:
+        return ""
+    return "\n".join(lines) + "\n"
+
+
+def write_lan_dhcp(addresses, hosts, gateway):
     if os.geteuid() != 0:
-        raise SystemExit("DNS settings need root.")
-    text = client_dns_config(addresses)
+        raise SystemExit("LAN DHCP settings need root.")
+    text = lan_dhcp_config(addresses, hosts, gateway)
     CLIENT_DNS_FILE.parent.mkdir(parents=True, exist_ok=True)
     if not text:
         CLIENT_DNS_FILE.unlink(missing_ok=True)
@@ -1202,6 +1236,18 @@ def self_test():
     assert client_dns_config(["1.1.1.1", "1.0.0.1"]).startswith("dhcp-option=option:dns-server,1.1.1.1,1.0.0.1\n")
     assert "server=1.0.0.1\n" in client_dns_config(["1.1.1.1", "2606:4700:4700::1111", "1.0.0.1"])
     assert client_dns_config([]) == ""
+    lan = lan_dhcp_config(
+        [],
+        [("f0:2f:74:91:43:50", "10.42.0.50", "asus")],
+        "10.42.0.1",
+    )
+    assert "dhcp-host=f0:2f:74:91:43:50,10.42.0.50,asus" in lan
+    assert "address=/asus.lan/10.42.0.50" in lan
+    assert "address=/connectite.lan/10.42.0.1" in lan
+    assert "dhcp-option=option:ntp-server,10.42.0.1" in lan
+    assert lan_dhcp_config([], [], "") == ""
+    reply = ntp_reply(b"\x23" + b"\x00" * 47, 1_700_000_000.5)
+    assert reply is not None and len(reply) == 48 and reply[0] & 7 == 4
     packet = build_ra(network, 120, 280, [ipaddress.IPv6Address("2001:db8::53")], 180)
     assert packet[0] == 134
     assert packet[5] & 0xC0 == 0xC0
@@ -1268,6 +1314,312 @@ def self_test():
     assert status[:2] == struct.pack("!H", NOPREFIX)
 
 
+NTP_UNIX = 2208988800
+
+
+def ntp_reply(query, now):
+    """A minimal server reply. Clients only need the current time."""
+    if len(query) < 48:
+        return None
+    version = (query[0] >> 3) & 7 or 4
+    seconds = int(now + NTP_UNIX)
+    fraction = int((now - int(now)) * 2**32) & 0xFFFFFFFF
+    stamp = struct.pack("!II", seconds, fraction)
+    packet = bytearray(48)
+    packet[0] = (version << 3) | 4
+    packet[1] = 4
+    packet[2] = 6
+    packet[3] = 0xE6
+    packet[12:16] = b"LOCL"
+    packet[16:24] = stamp
+    packet[24:32] = query[40:48]
+    packet[32:40] = stamp
+    packet[40:48] = stamp
+    return bytes(packet)
+
+
+def _battery_line():
+    root = Path("/sys/class/power_supply")
+    if not root.is_dir():
+        return ""
+    for supply in sorted(root.iterdir()):
+        try:
+            kind = (supply / "type").read_text().strip()
+            capacity = (supply / "capacity").read_text().strip()
+            status = (supply / "status").read_text().strip()
+        except OSError:
+            continue
+        if kind == "Battery":
+            return f"Battery {capacity}% ({status})"
+    return ""
+
+
+def router_page(lan_address):
+    """Plain status page for phones on the LAN. It does not include the Wi-Fi password."""
+    route = ""
+    try:
+        route = subprocess.run(
+            ["ip", "-4", "route", "show", "default"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=3,
+        ).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        route = ""
+    neighbors = ""
+    try:
+        neighbors = subprocess.run(
+            ["ip", "neigh", "show"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=3,
+        ).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        neighbors = ""
+    wan = html.escape(route or "No internet. This computer is the network.")
+    clients = html.escape(neighbors or "No devices yet.")
+    battery = html.escape(_battery_line())
+    gateway = html.escape(lan_address or "")
+    body = (
+        "<!DOCTYPE html><html><head><meta charset='utf-8'><title>Connectite</title></head><body>"
+        "<h1>Connectite</h1>"
+        f"<p>Gateway {gateway}</p>"
+        f"<p>{battery}</p>"
+        f"<p>WAN</p><pre>{wan}</pre>"
+        f"<p>Devices</p><pre>{clients}</pre>"
+        "<p>Names such as connectite.lan work after a device takes a new address.</p>"
+        "</body></html>"
+    )
+    payload = body.encode()
+    header = (
+        "HTTP/1.1 200 OK\r\n"
+        "Content-Type: text/html; charset=utf-8\r\n"
+        "Connection: close\r\n"
+        f"Content-Length: {len(payload)}\r\n"
+        "\r\n"
+    ).encode()
+    return header + payload
+
+
+class Router:
+    """Stay awake, answer the LAN clock, and serve the status page.
+
+    This is separate from IPv6 DHCP so closing the window does not drop it,
+    and stopping it does not stop address assignment.
+    """
+
+    def __init__(self, lan_address="", stay_awake=False, foreground=False):
+        self.lan = lan_address
+        self.stay_awake = stay_awake
+        self.foreground = foreground
+        self.stop = False
+        self.ntp = None
+        self.http = None
+        self.inhibit = None
+        self.log = None
+        self.lock = None
+        self.ntp_ok = False
+        self.page_ok = False
+
+    def serve(self):
+        if os.geteuid() != 0:
+            raise SystemExit("Router services have to run as root.")
+        RUN_DIR.mkdir(parents=True, exist_ok=True)
+        self._lock()
+        self._open_log()
+        self._bind()
+        self._inhibit()
+        if not self.foreground:
+            self._detach()
+        self._write_status()
+        signal.signal(signal.SIGTERM, self._on_signal)
+        signal.signal(signal.SIGINT, self._on_signal)
+        self._log("router services up")
+        try:
+            while not self.stop:
+                watch = [sock for sock in (self.ntp, self.http) if sock is not None]
+                readable, _w, _e = select.select(watch, [], [], 2) if watch else ([], [], [])
+                if not watch:
+                    time.sleep(2)
+                for sock in readable:
+                    if sock is self.ntp:
+                        self._on_ntp(sock)
+                    elif sock is self.http:
+                        self._on_http(sock)
+        finally:
+            self._shutdown()
+
+    def _on_signal(self, _signum, _frame):
+        self.stop = True
+
+    def _lock(self):
+        import fcntl
+
+        ROUTER_PID.parent.mkdir(parents=True, exist_ok=True)
+        self.lock = ROUTER_PID.open("a+")
+        try:
+            fcntl.flock(self.lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit(0)
+
+    def _open_log(self):
+        self.log = ROUTER_LOG.open("a", encoding="utf-8")
+
+    def _log(self, message):
+        if not self.log:
+            return
+        self.log.write(time.strftime("%Y-%m-%d %H:%M:%S") + " " + message + "\n")
+        self.log.flush()
+
+    def _bind(self):
+        if not self.lan:
+            return
+        try:
+            ntp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            ntp.bind((self.lan, 123))
+            self.ntp = ntp
+            self.ntp_ok = True
+        except OSError as exc:
+            self._log(f"clock did not bind: {exc}")
+        try:
+            http = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            http.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            http.bind((self.lan, 80))
+            http.listen(4)
+            self.http = http
+            self.page_ok = True
+        except OSError as exc:
+            self._log(f"status page did not bind: {exc}")
+
+    def _inhibit(self):
+        if not self.stay_awake:
+            return
+        inhibit = shutil.which("systemd-inhibit")
+        if not inhibit:
+            self._log("stay awake is unavailable")
+            self.stay_awake = False
+            return
+        self.inhibit = subprocess.Popen(
+            [
+                inhibit,
+                "--what=sleep:idle:handle-lid-switch",
+                "--who=Connectite",
+                "--why=Routing the network",
+                "--mode=block",
+                "--",
+                "sleep",
+                "infinity",
+            ],
+            start_new_session=True,
+        )
+        time.sleep(0.2)
+        if self.inhibit.poll() is not None:
+            self._log("stay awake did not start")
+            self.stay_awake = False
+
+    def _detach(self):
+        read_end, write_end = os.pipe()
+        pid = os.fork()
+        if pid > 0:
+            os.close(write_end)
+            status = os.read(read_end, 1)
+            os._exit(0 if status == b"1" else 1)
+        os.close(read_end)
+        os.setsid()
+        self._ready = write_end
+
+    def _write_status(self):
+        ROUTER_PID.write_text(str(os.getpid()) + "\n")
+        os.chmod(ROUTER_PID, 0o644)
+        payload = {
+            "pid": os.getpid(),
+            "running": True,
+            "lan": self.lan,
+            "stay_awake": bool(self.stay_awake and self.inhibit and self.inhibit.poll() is None),
+            "ntp": self.ntp_ok,
+            "page": self.page_ok,
+        }
+        temporary = ROUTER_STATUS.with_suffix(".tmp")
+        temporary.write_text(json.dumps(payload) + "\n")
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, ROUTER_STATUS)
+        if getattr(self, "_ready", None):
+            os.write(self._ready, b"1")
+            os.close(self._ready)
+            self._ready = None
+        if not self.foreground and self.log:
+            os.dup2(self.log.fileno(), 1)
+            os.dup2(self.log.fileno(), 2)
+
+    def _on_ntp(self, sock):
+        try:
+            data, src = sock.recvfrom(512)
+        except OSError:
+            return
+        reply = ntp_reply(data, time.time())
+        if reply:
+            try:
+                sock.sendto(reply, src)
+            except OSError:
+                return
+
+    def _on_http(self, sock):
+        try:
+            conn, _addr = sock.accept()
+        except OSError:
+            return
+        with conn:
+            conn.settimeout(2)
+            try:
+                conn.recv(2048)
+                conn.sendall(router_page(self.lan))
+            except OSError:
+                return
+
+    def _shutdown(self):
+        if self.inhibit and self.inhibit.poll() is None:
+            self.inhibit.terminate()
+            try:
+                self.inhibit.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self.inhibit.kill()
+        for sock in (self.ntp, self.http):
+            if sock is not None:
+                sock.close()
+        ROUTER_PID.unlink(missing_ok=True)
+        ROUTER_STATUS.unlink(missing_ok=True)
+        self._log("router services stopped")
+
+
+def _router_cmdline(pid):
+    try:
+        command = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode()
+    except OSError:
+        return ""
+    return command
+
+
+def stop_router_process():
+    try:
+        pid = int(ROUTER_PID.read_text().strip())
+    except (OSError, ValueError):
+        return 0
+    command = _router_cmdline(pid)
+    if "--router" not in command:
+        return 0
+    os.kill(pid, signal.SIGTERM)
+    for _ in range(30):
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return 0
+        time.sleep(0.1)
+    os.kill(pid, signal.SIGKILL)
+    return 0
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description="DHCPv6 server for Connectite sharing")
     parser.add_argument("--iface")
@@ -1282,6 +1634,12 @@ def main(argv):
     parser.add_argument("--host-last", type=int, default=HOST_LAST)
     parser.add_argument("--client-dns", action="store_true")
     parser.add_argument("--client-dns-server", action="append", default=[])
+    parser.add_argument("--dhcp-host", action="append", default=[])
+    parser.add_argument("--lan-gateway", default="")
+    parser.add_argument("--router", action="store_true")
+    parser.add_argument("--router-stop", action="store_true")
+    parser.add_argument("--lan-address", default="")
+    parser.add_argument("--stay-awake", action="store_true")
     args = parser.parse_args(argv)
     if args.self_test:
         self_test()
@@ -1291,10 +1649,27 @@ def main(argv):
         install_system_files()
         return 0
     if args.client_dns:
+        hosts = []
         try:
-            write_client_dns(args.client_dns_server)
+            for item in args.dhcp_host:
+                parts = item.split(",")
+                if len(parts) not in {2, 3}:
+                    raise ValueError("Pinned device is not usable.")
+                hosts.append((parts[0], parts[1], parts[2] if len(parts) == 3 else ""))
+            write_lan_dhcp(args.client_dns_server, hosts, args.lan_gateway)
         except ValueError as exc:
             raise SystemExit(str(exc)) from exc
+        return 0
+    if args.router_stop:
+        return stop_router_process()
+    if args.router:
+        address = ""
+        if args.lan_address:
+            try:
+                address = str(ipaddress.IPv4Address(args.lan_address))
+            except ValueError as exc:
+                raise SystemExit("Router services were given an address they cannot use.") from exc
+        Router(address, stay_awake=args.stay_awake, foreground=args.foreground).serve()
         return 0
     if args.stop:
         return stop_running()

@@ -13,16 +13,22 @@ from backend import (
     BAND_5,
     DNS_OPTIONS,
     IPV6_PRESETS,
+    LOCAL_WAN,
     POOL_OPTIONS,
     SETTINGS_PATH,
     Backend,
     ShareError,
     _write_dhcp6_error,
     apply_saved,
+    effective_ipv6_mode,
     ensure_dhcp6,
+    ensure_router,
     load_settings,
     network_preview,
+    normalize_lan_name,
+    normalize_reservations,
     save_settings,
+    stop_router,
 )
 
 SECURITY_OPTIONS = (
@@ -38,10 +44,10 @@ BAND_OPTIONS = (
 )
 
 APP_NAME = "Connectite for Linux"
-APP_DESCRIPTION = "Internet Sharing Tool for Debian Linux"
+APP_DESCRIPTION = "Internet Sharing Tool for Debian and Ubuntu"
 LAUNCHER_NAME = "Connectite"
 APP_AUTHOR = "Owen Brady"
-APP_VERSION = "1.0"
+APP_VERSION = "1.3"
 APP_DIR = Path(__file__).resolve().parent
 DESKTOP_NAME = "connectite.desktop"
 AUTOSTART_DIR = Path.home() / ".config" / "autostart"
@@ -170,20 +176,23 @@ class ShareWindow:
         root.pack_start(self.info, False, False, 0)
 
         self.source_combo = Gtk.ComboBoxText()
-        root.pack_start(self._section("Internet to share", self.source_combo), False, False, 0)
-        self.source_hint = self._hint("Use Ethernet here. That connection is the internet coming in.")
+        self.source_combo.connect("changed", self._update_network)
+        root.pack_start(self._section("WAN (internet in)", self.source_combo), False, False, 0)
+        self.source_hint = self._hint(
+            "The internet coming in. No internet keeps the LAN up for this computer and the devices on it."
+        )
         root.pack_start(self.source_hint, False, False, 0)
 
         self.target_combo = Gtk.ComboBoxText()
         self.target_combo.connect("changed", lambda *_: self._sync_mode())
-        root.pack_start(self._section("Share over", self.target_combo), False, False, 0)
+        root.pack_start(self._section("LAN (network out)", self.target_combo), False, False, 0)
 
         self.hotspot_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.hotspot_box.pack_start(self._title("Broadcast network"), False, False, 0)
         self.hotspot_box.pack_start(
             self._hint(
                 "This is the Wi-Fi network Connectite broadcasts. "
-                "Choose Ethernet under Internet to share, then choose the Wi-Fi adapter under Share over."
+                "Choose Ethernet under WAN, then choose the Wi-Fi adapter under LAN."
             ),
             False,
             False,
@@ -338,6 +347,15 @@ class ShareWindow:
         self.autostart.connect("toggled", self._on_autostart)
         root.pack_start(self.autostart, False, False, 0)
 
+        self.stay_awake = Gtk.CheckButton.new_with_label("Stay awake while routing")
+        self.stay_awake.set_active(bool(self.settings.get("stay_awake", True)))
+        self.stay_awake.set_tooltip_text(
+            "Keep this computer awake, including with the lid closed, until sharing stops. "
+            "Closing the window leaves it awake."
+        )
+        self.stay_awake.connect("toggled", self._on_stay_awake)
+        root.pack_start(self.stay_awake, False, False, 0)
+
         self.status_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.status_panel.get_style_context().add_class("status-panel")
         self.status_title = Gtk.Label(xalign=0)
@@ -350,7 +368,7 @@ class ShareWindow:
         root.pack_start(self.status_panel, False, False, 0)
 
         root.pack_start(self._title("Connected devices"), False, False, 0)
-        self.store = Gtk.ListStore(str, str, str)
+        self.store = Gtk.ListStore(str, str, str, str)
         tree = Gtk.TreeView(model=self.store)
         tree.set_headers_visible(True)
         for index, title in enumerate(("Device", "Address", "MAC")):
@@ -358,6 +376,7 @@ class ShareWindow:
             column.set_resizable(True)
             column.set_expand(index == 1)
             tree.append_column(column)
+        tree.get_selection().connect("changed", self._on_client_selected)
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroll.set_min_content_height(96)
@@ -368,6 +387,34 @@ class ShareWindow:
         client_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         client_box.pack_start(scroll, True, True, 0)
         client_box.pack_start(self.empty_clients, False, False, 0)
+        self.pin_name = Gtk.Entry()
+        self.pin_name.set_placeholder_text("Name, such as asus")
+        self.pin_ip = Gtk.Entry()
+        self.pin_ip.set_placeholder_text("10.42.0.50")
+        self.pin_mac = Gtk.Entry()
+        self.pin_mac.set_placeholder_text("f0:2f:74:91:43:50")
+        self.pin_button = Gtk.Button(label="Pin")
+        self.pin_button.connect("clicked", self._on_pin)
+        self.unpin_button = Gtk.Button(label="Remove")
+        self.unpin_button.connect("clicked", self._on_unpin)
+        pin_edit = Gtk.Box(spacing=6)
+        pin_edit.pack_start(self.pin_name, True, True, 0)
+        pin_edit.pack_start(self.pin_ip, True, True, 0)
+        pin_edit.pack_start(self.pin_mac, True, True, 0)
+        pin_edit.pack_start(self.pin_button, False, False, 0)
+        pin_edit.pack_start(self.unpin_button, False, False, 0)
+        self.pin_list = self._hint("No pinned addresses yet.")
+        self.pin_list.set_selectable(True)
+        client_box.pack_start(self._title("Pinned addresses"), False, False, 0)
+        client_box.pack_start(
+            self._hint("A pinned device keeps its address. The name works as asus.lan the next time sharing starts."),
+            False,
+            False,
+            0,
+        )
+        client_box.pack_start(pin_edit, False, False, 0)
+        client_box.pack_start(self.pin_list, False, False, 0)
+        self._refresh_pins()
         root.pack_start(client_box, True, True, 0)
 
         self.window.show_all()
@@ -422,7 +469,10 @@ class ShareWindow:
                 self.dhcp_end.get_text(),
                 self.dns_choice.get_active_id() or "auto",
                 self.dns_entry.get_text(),
-                self.ipv6_choice.get_active_id() or "auto",
+                effective_ipv6_mode(
+                    self.ipv6_choice.get_active_id() or "auto",
+                    self._selected(self.source_combo, getattr(self, "_source_ids", [])),
+                ),
                 self.ipv6_entry.get_text(),
                 self.ipv6_pool.get_active_id() or "standard",
                 self.ipv6_start.get_text(),
@@ -574,7 +624,7 @@ class ShareWindow:
         if same and not self._sharing:
             self.warn_label.set_text(
                 "A hotspot on this Wi-Fi adapter disconnects it. "
-                "Share over USB Ethernet to keep the current Wi-Fi connection."
+                "Use the USB Ethernet adapter as the LAN to keep the current Wi-Fi connection."
             )
             self.warn_label.show()
         else:
@@ -613,14 +663,21 @@ class ShareWindow:
             and d.get("ipv4_method") != "shared"
             and d.get("ipv6_method") != "shared"
         ]
-        source_items = [(d["iface"], source_label(d)) for d in sources]
+        source_items = [(LOCAL_WAN, "No internet, local network only")]
+        source_items += [(d["iface"], source_label(d)) for d in sources]
         preferred_source = self.settings.get("source") or snap.get("default_iface") or ""
         self._source_ids = self._fill_combo(
             self.source_combo, self._source_ids, source_items, preferred_source
         )
         default = snap.get("default_iface")
         default_name = next((label for iface, label in source_items if iface == default), default)
-        if default_name:
+        chosen_source = self._selected(self.source_combo, self._source_ids)
+        if chosen_source == LOCAL_WAN:
+            self.source_hint.set_text(
+                "No internet. The LAN stays up, and devices reach this computer. "
+                "IPv6 uses a private range unless you chose one."
+            )
+        elif default_name:
             self.source_hint.set_text(f"Internet is coming from {default_name}.")
         targets = []
         for device in devices:
@@ -648,6 +705,7 @@ class ShareWindow:
         else:
             self._show_idle()
         self._sync_mode()
+        self._update_network()
         return False
 
     def _maybe_dhcp6(self, sharing, upstream):
@@ -696,9 +754,9 @@ class ShareWindow:
         self.header.set_subtitle("Not sharing")
         self.status_title.set_markup("<b>Not sharing</b>")
         self.status_body.set_text(
-            "Choose Ethernet under Internet to share and the Wi-Fi adapter under Share over. "
-            "Set the broadcast network, then start. "
-            "To feed a router instead, choose the USB Ethernet adapter and use its WAN port."
+            "Choose the internet under WAN, or no internet to keep a local network. "
+            "Choose the Wi-Fi adapter or USB Ethernet under LAN, then start. "
+            "For a router, use its WAN port on the USB Ethernet adapter."
         )
         self.store.clear()
         self.empty_clients.show()
@@ -714,6 +772,8 @@ class ShareWindow:
             self.header.set_subtitle(f"Sharing over {kind}")
         self.status_title.set_markup(f"<b>Sharing over {where}</b>")
         lines = []
+        if sharing.get("wan_text"):
+            lines.append(sharing["wan_text"])
         if sharing.get("address"):
             lines.append(f"Gateway   {sharing['address']}")
         if sharing.get("dhcp"):
@@ -741,6 +801,15 @@ class ShareWindow:
             lines.append(f"Security  {sharing['security_label']}")
         if sharing.get("frequency_label"):
             lines.append(f"Frequency {sharing['frequency_label']}")
+        if sharing.get("traffic"):
+            lines.append(sharing["traffic"])
+        if sharing.get("wan_data"):
+            lines.append(sharing["wan_data"])
+        if sharing.get("router_text"):
+            lines.append(sharing["router_text"])
+        elif sharing.get("router_error"):
+            lines.append(f"Router    {sharing['router_error']}")
+        self._lan_address = (sharing.get("address") or "").split("/", 1)[0]
         self.status_body.set_text("\n".join(lines) if lines else sharing["iface"])
         self.store.clear()
         if clients:
@@ -748,13 +817,19 @@ class ShareWindow:
             self.tree.show()
             for client in clients:
                 addresses = "\n".join(part for part in (client["ipv4"], client["ipv6"]) if part)
-                self.store.append([client["vendor"], addresses, client["mac"]])
+                self.store.append([client["vendor"], addresses, client["mac"], client.get("ipv4") or ""])
         else:
             self.tree.hide()
             self.empty_clients.set_text("Waiting for a device to connect.")
             self.empty_clients.show()
 
+    def _show_note(self, message):
+        self.info.set_message_type(self.Gtk.MessageType.INFO)
+        self.info_label.set_text(message)
+        self.info.show_all()
+
     def _show_error(self, message):
+        self.info.set_message_type(self.Gtk.MessageType.ERROR)
         self.info_label.set_text(message)
         self.info.show_all()
 
@@ -781,8 +856,84 @@ class ShareWindow:
             "ipv6_start": self.ipv6_start.get_text().strip(),
             "ipv6_end": self.ipv6_end.get_text().strip(),
             "autostart": self.autostart.get_active(),
+            "stay_awake": self.stay_awake.get_active(),
+            "reservations": list(self.settings.get("reservations") or []),
         }
         return settings
+
+    def _refresh_pins(self):
+        rows = self.settings.get("reservations") or []
+        if not rows:
+            self.pin_list.set_text("No pinned addresses yet.")
+            return
+        lines = []
+        for row in rows:
+            name = f"{row.get('name')}.lan" if row.get("name") else "no name"
+            lines.append(f"{name}   {row.get('ip', '')}   {row.get('mac', '')}")
+        self.pin_list.set_text("\n".join(lines))
+
+    def _on_client_selected(self, selection):
+        model, iterator = selection.get_selected()
+        if iterator is None:
+            return
+        vendor, _addresses, mac, ipv4 = model[iterator]
+        slug = "".join(ch for ch in (vendor or "").lower() if ch.isalnum())[:12]
+        if slug and slug != "connectite":
+            self.pin_name.set_text(slug)
+        if ipv4:
+            self.pin_ip.set_text(ipv4.split("/", 1)[0])
+        if mac:
+            self.pin_mac.set_text(mac)
+
+    def _on_pin(self, *_args):
+        row = {
+            "mac": self.pin_mac.get_text().strip(),
+            "ip": self.pin_ip.get_text().strip(),
+            "name": self.pin_name.get_text().strip(),
+        }
+        try:
+            if row["name"]:
+                normalize_lan_name(row["name"])
+            existing = list(self.settings.get("reservations") or [])
+            cleaned = normalize_reservations([*existing, row], self._chosen_address())
+        except ShareError as exc:
+            self._show_error(str(exc))
+            return
+        self.settings["reservations"] = cleaned
+        save_settings(self.settings)
+        self._refresh_pins()
+        self._show_note("Pinned. The router uses it the next time sharing starts.")
+
+    def _on_unpin(self, *_args):
+        mac = self.pin_mac.get_text().strip().lower().replace("-", ":")
+        rows = [
+            row
+            for row in self.settings.get("reservations") or []
+            if str(row.get("mac", "")).lower() != mac
+        ]
+        self.settings["reservations"] = rows
+        save_settings(self.settings)
+        self._refresh_pins()
+
+    def _on_stay_awake(self, button):
+        enabled = button.get_active()
+        self.settings["stay_awake"] = enabled
+        save_settings(self.settings)
+        if not self._sharing:
+            return
+        lan = getattr(self, "_lan_address", "")
+
+        def work():
+            try:
+                if enabled:
+                    ensure_router(lan, stay_awake=True)
+                else:
+                    stop_router()
+            except ShareError as exc:
+                self.GLib.idle_add(self._show_error, str(exc))
+            self.GLib.idle_add(self._refresh)
+
+        threading.Thread(target=work, daemon=True).start()
 
     def _on_autostart(self, _button):
         enabled = self.autostart.get_active()
@@ -833,6 +984,8 @@ class ShareWindow:
                     ipv6_pool=settings["ipv6_pool"],
                     ipv6_start=settings["ipv6_start"],
                     ipv6_end=settings["ipv6_end"],
+                    reservations=settings["reservations"],
+                    stay_awake=settings["stay_awake"],
                 )
             else:
                 self.backend.start_wired(
@@ -851,6 +1004,8 @@ class ShareWindow:
                     ipv6_pool=settings["ipv6_pool"],
                     ipv6_start=settings["ipv6_start"],
                     ipv6_end=settings["ipv6_end"],
+                    reservations=settings["reservations"],
+                    stay_awake=settings["stay_awake"],
                 )
 
         self._run("Starting…", work)

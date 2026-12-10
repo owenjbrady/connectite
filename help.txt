@@ -1,14 +1,14 @@
 Connectite for Linux
-Internet Sharing Tool for Debian Linux
+Internet Sharing Tool for Debian and Ubuntu
 By Owen Brady
 
-Connectite shares this computer's internet over a USB Ethernet adapter or a Wi-Fi hotspot. It runs on LMDE, Debian, and Ubuntu.
+Connectite is the router on this computer. WAN is the internet coming in. LAN is the network going out, over a Wi-Fi broadcast or a USB Ethernet adapter. It runs on LMDE, Debian, and Ubuntu.
 
 Share the internet
 
-Choose the connection under Internet to share. That is the network this computer is already using.
+Choose the connection under WAN. That is the network this computer is already using. Choose No internet, local network only when there is nothing to share. The LAN still starts, and devices can reach this computer and each other. With no internet, IPv6 uses a private range unless you chose one.
 
-Choose the adapter under Share over. For a router, plug this computer into the router's WAN port. The router then takes an address from Connectite.
+Choose the adapter under LAN. For another router, plug this computer into that router's WAN port. The router then takes an address from Connectite.
 
 Leave IPv4 and DHCP on. Connectite gives the attached device an address and shares the internet connection.
 
@@ -26,11 +26,15 @@ Leave IPv6 and DHCP on. Connectite requests a prefix from upstream and announces
 
 Press Start sharing.
 
+Stay awake while routing keeps this computer awake, including with the lid closed, until you press Stop sharing. Closing the window leaves the router running and awake. The first time these router services start, approve the administrator prompt.
+
+Select a device and pin it to keep that address. A name such as asus is then asus.lan. connectite.lan is this computer. The clock is offered to devices on the LAN, and http://connectite.lan/ shows the link, the battery, and the devices. Pins, names, and the clock are used the next time sharing starts.
+
 Closing the window leaves sharing running. Open Connectite again and press Stop sharing to turn that adapter back into a normal connection that asks for an address.
 
 Broadcast network
 
-The broadcast network is the Wi-Fi network Connectite sends out. Those settings appear when Share over is a Wi-Fi adapter, and they stay hidden for Ethernet. Choose Ethernet under Internet to share, then choose the Wi-Fi adapter under Share over. Set the network name, the encryption, and the frequency, then press Start sharing.
+The broadcast network is the Wi-Fi network Connectite sends out. Those settings appear when LAN is a Wi-Fi adapter, and they stay hidden for Ethernet. Choose Ethernet under WAN, then choose the Wi-Fi adapter under LAN. Set the network name, the encryption, and the frequency, then press Start sharing.
 
 Encryption
 
@@ -52,7 +56,7 @@ Automatic lets NetworkManager choose the band and the channel.
 
 The channel list stays on Automatic until you choose 2.4 GHz or 5 GHz.
 
-A broadcast on the same Wi-Fi adapter that provides the internet disconnects that Wi-Fi. Use Ethernet for the internet. Connectite asks before starting a broadcast on the adapter that is currently online. To feed a router instead of broadcasting, choose the USB Ethernet adapter under Share over and plug it into the router's WAN port.
+A broadcast on the same Wi-Fi adapter that provides the internet disconnects that Wi-Fi. Use Ethernet for the WAN. Connectite asks before starting a broadcast on the adapter that is currently online. To feed a router instead of broadcasting, choose the USB Ethernet adapter under LAN and plug it into the router's WAN port.
 
 Start sharing when I log in
 

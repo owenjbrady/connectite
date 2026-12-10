@@ -4,7 +4,7 @@
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
-VERSION=1.0
+VERSION=1.3
 PKG=connectite
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
@@ -42,7 +42,7 @@ Version=1.0
 Type=Application
 Name=Connectite
 GenericName=Internet Sharing Tool
-Comment=Internet Sharing Tool for Debian Linux
+Comment=Internet Sharing Tool for Debian and Ubuntu
 Exec=/usr/bin/connectite
 Icon=/usr/share/connectite/connectite.svg
 Terminal=false
@@ -60,8 +60,8 @@ Architecture: all
 Depends: python3, python3-gi, gir1.2-gtk-3.0, gir1.2-gdkpixbuf-2.0, network-manager, dnsmasq-base, wpasupplicant, wireless-regdb, iw, iproute2, polkitd | policykit-1
 Maintainer: Owen Brady
 Description: Internet Sharing Tool
- Connectite for Linux shares this computer's internet connection
- over Ethernet or a Wi-Fi hotspot on LMDE, Debian, and Ubuntu.
+ Connectite for Linux is a router for LMDE, Debian, and Ubuntu.
+ It shares a WAN over a LAN on Ethernet or a Wi-Fi hotspot.
  Wi-Fi can use WPA2, WPA3, Enhanced Open, or Open, on 2.4 GHz or 5 GHz.
  IPv6 sharing serves DHCPv6 addresses and can delegate a prefix to a router.
 EOF
@@ -71,6 +71,7 @@ cat > "$STAGE/DEBIAN/prerm" << 'EOF'
 set -e
 if [ "$1" = "remove" ] && [ -x /usr/libexec/connectite-ipv6-dhcp ]; then
     /usr/libexec/connectite-ipv6-dhcp --stop || true
+    /usr/libexec/connectite-ipv6-dhcp --router-stop || true
 fi
 exit 0
 EOF
