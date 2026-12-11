@@ -24,6 +24,18 @@ To feed another router, plug the LAN adapter into that router's WAN port. Use tw
 
 Choose no internet when the LAN should stand on its own. Devices can still reach this computer and each other.
 
+## Screenshots
+
+These pictures are the Connectite window and the status page on this computer.
+
+![The Connectite window. The WAN is the Wi-Fi this computer is using, and the LAN is set to a Wi-Fi broadcast.](docs/images/gui.png)
+
+![Address ranges, DNS, and the sharing controls.](docs/images/gui-settings.png)
+
+While sharing is running, a device on the LAN opens the status page at http://connectite.lan/. It shows the gateway, the battery, the WAN, and the devices Connectite can see.
+
+![The Connectite status page.](docs/images/status.png)
+
 The installer covers LMDE, Debian, Ubuntu, and other Debian and Ubuntu derivatives. Other distributions are not covered. Connectite needs NetworkManager, GTK 3, dnsmasq, and systemd.
 
 Press **Help** in the Connectite window for the same guide while the app is open.
