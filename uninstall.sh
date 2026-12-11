@@ -1,5 +1,5 @@
 #!/bin/sh
-# Remove Connectite for Linux.
+# Removes Connectite and leaves a live share running.
 # --user removes the copy in the home directory. With no arguments, remove
 # the system install and stop IPv6 DHCP. The LAN share stays up until you
 # stop it in the app or in NetworkManager.
