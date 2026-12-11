@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Root helper for Connectite.
+"""Serves IPv6 DHCP, the status page, the clock, and stay-awake.
 
 NetworkManager announces an IPv6 prefix and serves IPv4 DHCP. It does not
 answer DHCPv6. This program assigns addresses on the LAN prefix and
