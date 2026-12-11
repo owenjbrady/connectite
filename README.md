@@ -24,34 +24,6 @@ To feed another router, plug the LAN adapter into that router's WAN port. Use tw
 
 Choose no internet when the LAN should stand on its own. Devices can still reach this computer and each other.
 
-## Examples
-
-Orange is the WAN, blue is this computer, and green is the LAN.
-
-### Share Wi-Fi with another router
-
-![A laptop stays on Wi-Fi. An Ethernet adapter is the LAN, plugged into another router's WAN port.](docs/images/wifi-to-router.png)
-
-The computer stays on the Wi-Fi it already has. Plug a different Ethernet adapter into the other router's WAN port.
-
-### Turn Ethernet into a Wi-Fi network
-
-![An Ethernet cable is the WAN. This computer broadcasts a Wi-Fi LAN for phones and laptops.](docs/images/ethernet-to-wifi.png)
-
-The cable is the connection coming in. Phones and laptops join the Wi-Fi broadcast.
-
-### A private network, with no internet
-
-![No WAN. This computer is the gateway, and devices on the LAN reach it and each other.](docs/images/local-only.png)
-
-The LAN still starts. Devices can open http://connectite.lan/ while sharing is running.
-
-### Hardware
-
-![This computer, a WAN adapter, a different LAN adapter, and the devices or router on that LAN.](docs/images/hardware.png)
-
-A built-in Ethernet port and a USB Ethernet adapter both work. Connectite shows each one by its adapter name.
-
 The installer covers LMDE, Debian, Ubuntu, and other Debian and Ubuntu derivatives. Other distributions are not covered. Connectite needs NetworkManager, GTK 3, dnsmasq, and systemd.
 
 Press **Help** in the Connectite window for the same guide while the app is open.
