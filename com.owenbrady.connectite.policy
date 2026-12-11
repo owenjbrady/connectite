@@ -2,6 +2,7 @@
 <!DOCTYPE policyconfig PUBLIC
  "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
+<!-- Asks for a password before the root helper runs. -->
 <policyconfig>
   <vendor>Owen Brady</vendor>
   <action id="com.owenbrady.connectite.dhcp6">
