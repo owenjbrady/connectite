@@ -1681,7 +1681,7 @@ class Backend:
         if target == source and not allow_same_radio and not self._other_uplink(target):
             raise ShareError(
                 "This Wi-Fi adapter is the computer's only internet connection. "
-                "Share over the USB Ethernet adapter to keep it connected."
+                "Use an Ethernet adapter as the LAN to keep it connected."
             )
         if not enable_ipv4 and not enable_ipv6:
             raise ShareError("Turn on IPv4 or IPv6.")

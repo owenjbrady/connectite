@@ -41,8 +41,8 @@ cat > "$STAGE/usr/share/applications/connectite.desktop" << 'EOF'
 Version=1.0
 Type=Application
 Name=Connectite
-GenericName=Internet Sharing Tool
-Comment=Internet Sharing Tool for Debian and Ubuntu
+GenericName=Easy software router
+Comment=Easy software router for Debian and Ubuntu
 Exec=/usr/bin/connectite
 Icon=/usr/share/connectite/connectite.svg
 Terminal=false
@@ -59,9 +59,9 @@ Priority: optional
 Architecture: all
 Depends: python3, python3-gi, gir1.2-gtk-3.0, gir1.2-gdkpixbuf-2.0, network-manager, dnsmasq-base, wpasupplicant, wireless-regdb, iw, iproute2, polkitd | policykit-1
 Maintainer: Owen Brady
-Description: Internet Sharing Tool
- Connectite for Linux is a router for LMDE, Debian, and Ubuntu.
- It shares a WAN over a LAN on Ethernet or a Wi-Fi hotspot.
+Description: Easy software router
+ Connectite for Linux is an easy software router for LMDE, Debian, and Ubuntu.
+ The WAN is the connection this computer already has. The LAN is the network it creates.
  Wi-Fi can use WPA2, WPA3, Enhanced Open, or Open, on 2.4 GHz or 5 GHz.
  IPv6 sharing serves DHCPv6 addresses and can delegate a prefix to a router.
 EOF

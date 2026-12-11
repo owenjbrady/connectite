@@ -158,8 +158,8 @@ EOF
 Version=$VERSION
 Type=Application
 Name=Connectite
-GenericName=Internet Sharing Tool
-Comment=Internet Sharing Tool for Debian and Ubuntu
+GenericName=Easy software router
+Comment=Easy software router for Debian and Ubuntu
 Exec=$bin
 Icon=$share/connectite.svg
 Terminal=false

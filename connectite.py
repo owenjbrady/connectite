@@ -44,7 +44,7 @@ BAND_OPTIONS = (
 )
 
 APP_NAME = "Connectite for Linux"
-APP_DESCRIPTION = "Internet Sharing Tool for Debian and Ubuntu"
+APP_DESCRIPTION = "Easy software router for Debian and Ubuntu"
 LAUNCHER_NAME = "Connectite"
 APP_AUTHOR = "Owen Brady"
 APP_VERSION = "1.3"
@@ -75,8 +75,7 @@ NoDisplay=true
 def target_label(device):
     if device["type"] == "wifi":
         return f"Wi-Fi hotspot ({device['iface']})"
-    kind = "USB Ethernet" if device["iface"].startswith("enx") else "Ethernet"
-    return f"{kind} ({device['iface']})"
+    return f"Ethernet ({device['iface']})"
 
 
 def source_label(device):
@@ -86,8 +85,7 @@ def source_label(device):
         if device.get("freq"):
             base = f"{base} · {device['freq']}"
     else:
-        kind = "USB Ethernet" if device["iface"].startswith("enx") else "Ethernet"
-        base = f"{kind} · {device['iface']}"
+        base = f"Ethernet · {device['iface']}"
     if device["ipv4"]:
         return f"{base} · {device['ipv4']}"
     return base
@@ -130,7 +128,7 @@ class ShareWindow:
         about.connect("clicked", self._on_about)
         header.pack_end(about)
         self.help_button = Gtk.Button(label="Help")
-        self.help_button.set_tooltip_text("How to broadcast a network from Ethernet")
+        self.help_button.set_tooltip_text("How the WAN and the LAN work")
         self.help_button.connect("clicked", self._on_help)
         header.pack_end(self.help_button)
         self.header = header
@@ -177,22 +175,29 @@ class ShareWindow:
 
         self.source_combo = Gtk.ComboBoxText()
         self.source_combo.connect("changed", self._update_network)
-        root.pack_start(self._section("WAN (internet in)", self.source_combo), False, False, 0)
+        root.pack_start(self._section("WAN", self.source_combo), False, False, 0)
         self.source_hint = self._hint(
-            "The internet coming in. No internet keeps the LAN up for this computer and the devices on it."
+            "The connection this computer already has. Devices on the LAN reach the internet through it."
         )
         root.pack_start(self.source_hint, False, False, 0)
 
         self.target_combo = Gtk.ComboBoxText()
         self.target_combo.connect("changed", lambda *_: self._sync_mode())
-        root.pack_start(self._section("LAN (network out)", self.target_combo), False, False, 0)
+        root.pack_start(self._section("LAN", self.target_combo), False, False, 0)
+        root.pack_start(
+            self._hint(
+                "The network Connectite creates. Other devices use this Ethernet adapter, or join the Wi-Fi broadcast."
+            ),
+            False,
+            False,
+            0,
+        )
 
         self.hotspot_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.hotspot_box.pack_start(self._title("Broadcast network"), False, False, 0)
         self.hotspot_box.pack_start(
             self._hint(
-                "This is the Wi-Fi network Connectite broadcasts. "
-                "Choose Ethernet under WAN, then choose the Wi-Fi adapter under LAN."
+                "Shown when the LAN is Wi-Fi. Use a different adapter for the WAN, usually Ethernet."
             ),
             False,
             False,
@@ -523,7 +528,12 @@ class ShareWindow:
         dialog = self.Gtk.AboutDialog(transient_for=self.window, modal=True)
         dialog.set_program_name(APP_NAME)
         dialog.set_version(APP_VERSION)
-        dialog.set_comments(APP_DESCRIPTION)
+        dialog.set_comments(
+            "An easy software router for Debian and Ubuntu, including LMDE. "
+            "The WAN is the connection this computer already has. "
+            "The LAN is the network it creates for other devices, "
+            "on any Ethernet adapter or as a Wi-Fi broadcast."
+        )
         dialog.set_copyright("By Owen Brady")
         dialog.set_authors([APP_AUTHOR])
         icon = APP_DIR / "connectite.svg"
@@ -624,7 +634,7 @@ class ShareWindow:
         if same and not self._sharing:
             self.warn_label.set_text(
                 "A hotspot on this Wi-Fi adapter disconnects it. "
-                "Use the USB Ethernet adapter as the LAN to keep the current Wi-Fi connection."
+                "Use an Ethernet adapter as the LAN to keep the current Wi-Fi connection."
             )
             self.warn_label.show()
         else:
@@ -674,11 +684,10 @@ class ShareWindow:
         chosen_source = self._selected(self.source_combo, self._source_ids)
         if chosen_source == LOCAL_WAN:
             self.source_hint.set_text(
-                "No internet. The LAN stays up, and devices reach this computer. "
-                "IPv6 uses a private range unless you chose one."
+                "No WAN. The LAN is a private network. Devices can reach this computer and each other."
             )
         elif default_name:
-            self.source_hint.set_text(f"Internet is coming from {default_name}.")
+            self.source_hint.set_text(f"WAN is {default_name}. Traffic from the LAN leaves through it.")
         targets = []
         for device in devices:
             if device["type"] == "ethernet":
@@ -754,9 +763,8 @@ class ShareWindow:
         self.header.set_subtitle("Not sharing")
         self.status_title.set_markup("<b>Not sharing</b>")
         self.status_body.set_text(
-            "Choose the internet under WAN, or no internet to keep a local network. "
-            "Choose the Wi-Fi adapter or USB Ethernet under LAN, then start. "
-            "For a router, use its WAN port on the USB Ethernet adapter."
+            "Choose the WAN first: the connection this computer already has, or no internet. "
+            "Then choose the LAN: the Ethernet adapter or Wi-Fi adapter your devices will use."
         )
         self.store.clear()
         self.empty_clients.show()
@@ -767,9 +775,8 @@ class ShareWindow:
             where = sharing["ssid"] or "Wi-Fi hotspot"
             self.header.set_subtitle(f"Hotspot {where}")
         else:
-            kind = "USB Ethernet" if sharing["iface"].startswith("enx") else "Ethernet"
-            where = kind
-            self.header.set_subtitle(f"Sharing over {kind}")
+            where = "Ethernet"
+            self.header.set_subtitle("Sharing over Ethernet")
         self.status_title.set_markup(f"<b>Sharing over {where}</b>")
         lines = []
         if sharing.get("wan_text"):

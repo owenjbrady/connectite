@@ -1,40 +1,50 @@
 Connectite for Linux
-Internet Sharing Tool for Debian and Ubuntu
+Easy software router for Debian and Ubuntu
 By Owen Brady
 
-Connectite is the router on this computer. WAN is the internet coming in. LAN is the network going out, over a Wi-Fi broadcast or a USB Ethernet adapter. It runs on LMDE, Debian, and Ubuntu.
+Connectite is an easy software router. It sits between two sides of the network. It runs on LMDE, Debian, and Ubuntu.
 
-Share the internet
+WAN and LAN
 
-Choose the connection under WAN. That is the network this computer is already using. Choose No internet, local network only when there is nothing to share. The LAN still starts, and devices can reach this computer and each other. With no internet, IPv6 uses a private range unless you chose one.
+The WAN is the connection this computer already has. That is where the internet comes from: a Wi-Fi network, an Ethernet cable, or nothing. Choose it first. Devices on the LAN use the WAN when they need the internet.
 
-Choose the adapter under LAN. For another router, plug this computer into that router's WAN port. The router then takes an address from Connectite.
+Choose No internet, local network only when the LAN should stand on its own. Devices can still reach this computer and each other. With no internet, IPv6 uses a private range unless you chose another one.
 
-Leave IPv4 and DHCP on. Connectite gives the attached device an address and shares the internet connection.
+The LAN is the network Connectite creates. Choose the Ethernet adapter or the Wi-Fi adapter that other devices will use. Connectite is their gateway. It gives them addresses, and it sends their internet traffic out the WAN.
 
-Open IP range and DNS to choose the shared network.
+To feed another router, plug the LAN adapter into that router's WAN port. That router takes an address from Connectite and shares it onward.
 
-The IPv4 choices are 10.42.0.1/24, 192.168.137.1/24, 192.168.42.1/24, 172.16.42.1/24, 10.10.10.1/24, or a custom address such as 10.42.0.1/24. The prefix can be from /16 to /28. The IPv4 DHCP pool can be Standard, the entire network except the gateway, 20 addresses, or a first and last address you type. Standard on 10.42.0.1/24 is 10.42.0.10 through 10.42.0.254.
+Use two different adapters. The WAN adapter stays on its current network. The LAN adapter becomes the new network.
 
-The IPv6 range can stay on From the internet connection, which gives devices a public prefix from Ethernet. It can also be fd42:4242:4242::/64, fd00:10:42::/64, fd12:3456:789a::/64, or a custom /64 such as fd42:4242:4242::1/64. A chosen range is a private IPv6 network. The IPv6 DHCP pool can be Standard (::100 through ::1ff), the wide range (::2 through ::ffff), 20 addresses, or a first and last address such as ::100 and ::1ff.
+Leave IPv4 and DHCP on. Connectite gives each device on the LAN an address. When a WAN is connected, those devices can also reach the internet.
 
-DNS can be This computer, Cloudflare, Google, Quad9, or up to four addresses you type. This computer forwards the DNS this computer is already using. The other choices are given to devices on the shared adapter. IPv6 uses the IPv6 addresses from that choice, or the upstream DNS when the choice has none.
+Addresses and DNS
 
-These choices are used the next time you press Start sharing. A share that is already running keeps its current IPv4 range, IPv6 range, and DNS until you stop it and start it again.
+Open IP range and DNS before you start.
 
-Leave IPv6 and DHCP on. Connectite requests a prefix from upstream and announces it on the shared adapter. Devices on that adapter can take an address by themselves or from DHCPv6. A router on the adapter can also take a separate prefix for its own network when upstream delegated more than one. The status line shows the DHCPv6 range and those prefixes. It says when Connectite is still waiting for a prefix. The first time IPv6 DHCP starts, approve the administrator prompt. After that it keeps running until you press Stop sharing.
+IPv4 can be 10.42.0.1/24, 192.168.137.1/24, 192.168.42.1/24, 172.16.42.1/24, 10.10.10.1/24, or a custom address such as 10.42.0.1/24. The prefix can be from /16 to /28. The DHCP pool can be Standard, the whole network except the gateway, 20 addresses, or a first and last address you type. Standard on 10.42.0.1/24 is 10.42.0.10 through 10.42.0.254.
+
+IPv6 can stay on From the internet connection, which gives devices a public prefix from the WAN. It can also be fd42:4242:4242::/64, fd00:10:42::/64, fd12:3456:789a::/64, or a custom /64 such as fd42:4242:4242::1/64. A chosen range is a private network. The IPv6 DHCP pool can be Standard (::100 through ::1ff), the wide range (::2 through ::ffff), 20 addresses, or a first and last address such as ::100 and ::1ff.
+
+DNS can be This computer, Cloudflare, Google, Quad9, or up to four addresses you type. This computer forwards the DNS it is already using. The other choices are handed to devices on the LAN. IPv6 uses the IPv6 addresses from that choice, or the WAN's DNS when the choice has none.
+
+These choices apply the next time you press Start sharing. A share that is already running keeps its current ranges and DNS until you stop it and start it again.
+
+Leave IPv6 and DHCP on. Connectite requests a prefix from the WAN and announces it on the LAN. Devices can take an address on their own or from DHCPv6. Another router on the LAN can also take a separate prefix for its own network when the WAN delegated more than one. The status line shows the DHCPv6 range and those prefixes, and it says when Connectite is still waiting for a prefix. The first time IPv6 DHCP starts, approve the administrator prompt. It keeps running until you press Stop sharing.
+
+Starting and stopping
 
 Press Start sharing.
 
-Stay awake while routing keeps this computer awake, including with the lid closed, until you press Stop sharing. Closing the window leaves the router running and awake. The first time these router services start, approve the administrator prompt.
+Stay awake while routing keeps this computer awake, including with the lid closed, until you press Stop sharing. Closing the window leaves the router running. The first time these services start, approve the administrator prompt.
 
-Select a device and pin it to keep that address. A name such as asus is then asus.lan. connectite.lan is this computer. The clock is offered to devices on the LAN, and http://connectite.lan/ shows the link, the battery, and the devices. Pins, names, and the clock are used the next time sharing starts.
+Select a device and pin it to keep that address. A name such as asus is reached as asus.lan. connectite.lan is this computer. The LAN is offered the time from this computer, and http://connectite.lan/ shows the link, the battery, and the devices. Pins, names, and the clock apply the next time sharing starts.
 
-Closing the window leaves sharing running. Open Connectite again and press Stop sharing to turn that adapter back into a normal connection that asks for an address.
+Closing the window leaves sharing running. Open Connectite again and press Stop sharing to turn that adapter back into a normal connection.
 
-Broadcast network
+Wi-Fi broadcast
 
-The broadcast network is the Wi-Fi network Connectite sends out. Those settings appear when LAN is a Wi-Fi adapter, and they stay hidden for Ethernet. Choose Ethernet under WAN, then choose the Wi-Fi adapter under LAN. Set the network name, the encryption, and the frequency, then press Start sharing.
+These settings are the Wi-Fi network Connectite creates on the LAN. They appear when the LAN is a Wi-Fi adapter, and they stay hidden when the LAN is Ethernet. Set the network name, the encryption, and the frequency, then press Start sharing.
 
 Encryption
 
@@ -56,11 +66,11 @@ Automatic lets NetworkManager choose the band and the channel.
 
 The channel list stays on Automatic until you choose 2.4 GHz or 5 GHz.
 
-A broadcast on the same Wi-Fi adapter that provides the internet disconnects that Wi-Fi. Use Ethernet for the WAN. Connectite asks before starting a broadcast on the adapter that is currently online. To feed a router instead of broadcasting, choose the USB Ethernet adapter under LAN and plug it into the router's WAN port.
+A Wi-Fi broadcast on the same adapter as the WAN disconnects that Wi-Fi. Put the WAN on an Ethernet adapter instead. Connectite asks before it uses the adapter that is currently online.
 
 Start sharing when I log in
 
-Turn on Start sharing when I log in after you have started the share once. Connectite then starts that saved share when you log in.
+Turn this on after you have started the share once. Connectite then starts that saved share when you log in.
 
 What the installer provides
 

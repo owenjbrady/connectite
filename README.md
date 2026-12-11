@@ -1,10 +1,16 @@
 # Connectite for Linux
 
-Internet Sharing Tool for Debian and Ubuntu
+Easy software router for Debian and Ubuntu
 
 By Owen Brady
 
-Connectite for Linux is a router. WAN is the internet coming in, including a choice of no internet. LAN is a Wi-Fi broadcast or a USB Ethernet adapter. The LAN keeps DHCP for IPv4 and IPv6, pinned addresses, names such as connectite.lan, a clock, and a status page. A router plugged into the LAN adapter can also take a separate IPv6 prefix for its own network. The computer stays awake while routing, including with the lid closed.
+Connectite for Linux is an easy software router for LMDE, Debian, and Ubuntu.
+
+The WAN is the connection this computer already has. That is where the internet comes from: a Wi-Fi network, an Ethernet cable, or nothing. Choose it first. Devices on the LAN use the WAN when they need the internet. Choose no internet when the LAN should stand on its own. Devices can still reach this computer and each other.
+
+The LAN is the network Connectite creates. Choose any Ethernet adapter, or a Wi-Fi broadcast, for the devices that will use it. Connectite is their gateway. It gives them addresses, names such as connectite.lan, a clock, and a status page, and it sends their internet traffic out the WAN. To feed another router, plug the LAN adapter into that router's WAN port.
+
+Use two different adapters. The WAN adapter stays on its current network. The LAN adapter becomes the new network. The computer stays awake while routing, including with the lid closed.
 
 It runs on LMDE, Debian, and Ubuntu, including other Debian and Ubuntu derivatives. The installer and the package are for those systems. Connectite needs NetworkManager, GTK 3, dnsmasq, and systemd. Other distributions are not covered by the installer.
 
@@ -71,13 +77,13 @@ sudo apt install ./connectite_1.3_all.deb
 
 Open **Connectite** from the application menu, or run `connectite`.
 
-Choose the WAN and the LAN, then start sharing. WAN can be no internet, which still brings the LAN up. On another router, use its WAN port so that router can take an address. Pin a device to keep its address and give it a name such as asus.lan. Stay awake while routing keeps the lid from suspending the computer. Closing the window leaves sharing and the router services running. Stop sharing turns that adapter back into a normal connection.
+Choose the WAN first, then the LAN, then start. The WAN can be no internet, and the LAN still comes up as a private network. To feed another router, plug the LAN adapter into that router's WAN port. Pin a device to keep its address and give it a name such as asus.lan. Stay awake while routing keeps the lid from suspending the computer. Closing the window leaves the router running. Stop sharing turns the LAN adapter back into a normal connection.
 
 Open **IP range and DNS** before starting. The IPv4 range can be 10.42.0.1/24, 192.168.137.1/24, 192.168.42.1/24, 172.16.42.1/24, 10.10.10.1/24, or a custom address. The IPv4 DHCP pool can be the standard range, the whole network except the gateway, 20 addresses, or a custom first and last address. The IPv6 range can stay on the prefix from the internet connection, or use fd42:4242:4242::/64, fd00:10:42::/64, fd12:3456:789a::/64, or a custom /64. From the internet connection gives devices a public prefix. A chosen range is a private IPv6 network. The IPv6 DHCP pool can be ::100–::1ff, ::2–::ffff, 20 addresses, or a custom first and last host. DNS can stay on this computer, or use Cloudflare, Google, Quad9, or up to four addresses you enter. A share that is already running keeps its current ranges and DNS until you stop it and start it again.
 
-**Broadcast network** is the Wi-Fi network Connectite sends out. The name, encryption, frequency, channel, and password appear only when LAN is a Wi-Fi adapter. Choose Ethernet under WAN and the Wi-Fi adapter under LAN. Encryption can be WPA2 Personal, WPA3 Personal, Enhanced Open, or Open. Frequency can be Automatic, 2.4 GHz, or 5 GHz. After you pick 2.4 GHz or 5 GHz, you can also pick a channel. WPA2 and WPA3 ask for a password of 8 to 63 characters. Enhanced Open and Open do not.
+**Wi-Fi broadcast** is the Wi-Fi network Connectite creates on the LAN. The name, encryption, frequency, channel, and password appear only when the LAN is a Wi-Fi adapter. Encryption can be WPA2 Personal, WPA3 Personal, Enhanced Open, or Open. Frequency can be Automatic, 2.4 GHz, or 5 GHz. After you pick 2.4 GHz or 5 GHz, you can also pick a channel. WPA2 and WPA3 ask for a password of 8 to 63 characters. Enhanced Open and Open do not.
 
-A broadcast on the same Wi-Fi adapter that is providing the internet will disconnect that Wi-Fi. Use Ethernet for the internet. Connectite asks before it does that. To feed a router instead, choose the USB Ethernet adapter and use its WAN port.
+A Wi-Fi broadcast on the same adapter as the WAN disconnects that Wi-Fi. Put the WAN on an Ethernet adapter instead. Connectite asks before it uses the adapter that is currently online.
 
 Turn on **Start sharing when I log in** after a share has been started once. Connectite starts that saved share at login.
 
