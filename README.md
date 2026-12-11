@@ -157,3 +157,4 @@ For a user install, run `./uninstall.sh --user`. Taking the app off doesn't stop
 **NetworkManager won't take a change.** Your user needs polkit, from `polkitd` or `policykit-1`. The system installer puts it in. If that happened while you were logged in, log out and back in.
 
 **The frequency is blank.** Install `iw`. Connectite looks for it on `PATH` and in `/usr/sbin`.
+
