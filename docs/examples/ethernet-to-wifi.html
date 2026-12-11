@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Turn Ethernet into a Wi-Fi network</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="page">
+    <p class="eyebrow">Example</p>
+    <h1>Turn Ethernet into a Wi-Fi network</h1>
+    <p class="lede">The cable is the internet coming in. Connectite broadcasts a Wi-Fi network for phones and laptops.</p>
+    <div class="flow">
+      <article class="node wan">
+        <svg class="icon" viewBox="0 0 64 64" aria-hidden="true"><rect x="22" y="8" width="20" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2.6"/><path d="M32 24v14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><rect x="16" y="38" width="32" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2.6"/></svg>
+        <p class="role">WAN</p>
+        <h2>Ethernet</h2>
+        <p>A cable this computer already has.</p>
+      </article>
+      <svg class="arrow" viewBox="0 0 64 64" aria-hidden="true"><path d="M8 32h40M36 18l16 14-16 14" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <article class="node app">
+        <svg class="icon" viewBox="0 0 64 64" aria-hidden="true"><rect x="12" y="12" width="40" height="28" rx="3" fill="none" stroke="currentColor" stroke-width="2.6"/><path d="M8 46h48" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
+        <p class="role">Connectite</p>
+        <h2>This computer</h2>
+        <p>It is the gateway for the new network.</p>
+      </article>
+      <svg class="arrow" viewBox="0 0 64 64" aria-hidden="true"><path d="M8 32h40M36 18l16 14-16 14" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <article class="node lan">
+        <svg class="icon" viewBox="0 0 64 64" aria-hidden="true"><path d="M10 30c12-12 32-12 44 0M20 40c7-7 17-7 24 0" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><circle cx="32" cy="48" r="3.2" fill="currentColor"/></svg>
+        <p class="role">LAN</p>
+        <h2>Wi-Fi broadcast</h2>
+        <p>Phones and laptops join this network.</p>
+      </article>
+    </div>
+    <p class="note">The name, encryption, and channel show up only when the LAN is Wi-Fi. Keep the WAN on Ethernet so the broadcast does not disconnect it.</p>
+  </main>
+</body>
+</html>

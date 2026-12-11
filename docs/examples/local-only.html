@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>A private network with no internet</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="page">
+    <p class="eyebrow">Example</p>
+    <h1>A private network, with no internet</h1>
+    <p class="lede">Choose no internet when the LAN should stand on its own. Devices can still reach this computer and each other.</p>
+    <div class="flow">
+      <article class="node wan">
+        <svg class="icon" viewBox="0 0 64 64" aria-hidden="true"><path d="M10 30 L32 12 L54 30 V52 H10 Z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg>
+        <p class="role">WAN</p>
+        <h2>No internet</h2>
+        <p>Local network only. Nothing is shared onward.</p>
+      </article>
+      <svg class="arrow" viewBox="0 0 64 64" aria-hidden="true"><path d="M8 32h40M36 18l16 14-16 14" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <article class="node app">
+        <svg class="icon" viewBox="0 0 64 64" aria-hidden="true"><rect x="12" y="12" width="40" height="28" rx="3" fill="none" stroke="currentColor" stroke-width="2.6"/><path d="M8 46h48" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
+        <p class="role">Connectite</p>
+        <h2>This computer</h2>
+        <p>Gateway, clock, and connectite.lan.</p>
+      </article>
+      <svg class="arrow" viewBox="0 0 64 64" aria-hidden="true"><path d="M8 32h40M36 18l16 14-16 14" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <article class="node lan">
+        <svg class="icon" viewBox="0 0 64 64" aria-hidden="true"><rect x="20" y="6" width="24" height="52" rx="5" fill="none" stroke="currentColor" stroke-width="2.6"/><circle cx="32" cy="50" r="2.2" fill="currentColor"/></svg>
+        <p class="role">LAN</p>
+        <h2>Your devices</h2>
+        <p>They reach this computer and each other.</p>
+      </article>
+    </div>
+    <p class="note">The status page is http://connectite.lan/ while sharing is running. With no internet, IPv6 uses a private range unless you chose another one.</p>
+  </main>
+</body>
+</html>
