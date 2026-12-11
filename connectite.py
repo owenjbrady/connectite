@@ -397,7 +397,7 @@ class ShareWindow:
         self.pin_ip = Gtk.Entry()
         self.pin_ip.set_placeholder_text("10.42.0.50")
         self.pin_mac = Gtk.Entry()
-        self.pin_mac.set_placeholder_text("f0:2f:74:91:43:50")
+        self.pin_mac.set_placeholder_text("02:11:22:33:44:55")
         self.pin_button = Gtk.Button(label="Pin")
         self.pin_button.connect("clicked", self._on_pin)
         self.unpin_button = Gtk.Button(label="Remove")

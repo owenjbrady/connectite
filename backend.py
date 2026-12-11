@@ -303,7 +303,7 @@ def effective_ipv6_mode(mode, source):
 def normalize_mac(text):
     raw = (text or "").strip().lower().replace("-", ":")
     if not MAC_RE.match(raw):
-        raise ShareError("Use a device MAC address such as f0:2f:74:91:43:50.")
+        raise ShareError("Use a device MAC address such as 02:11:22:33:44:55.")
     return raw
 
 
@@ -2111,12 +2111,12 @@ def _self_test():
     assert effective_ipv6_mode("auto", "wlp3s0") == "auto"
     assert effective_ipv6_mode("fd00:10:42::1/64", "none") == "fd00:10:42::1/64"
     pinned = normalize_reservations(
-        [{"mac": "F0-2F-74-91-43-50", "ip": "10.42.0.50", "name": "asus"}],
+        [{"mac": "02-11-22-33-44-55", "ip": "10.42.0.50", "name": "asus"}],
         "10.42.0.1/24",
     )
-    assert pinned == [{"mac": "f0:2f:74:91:43:50", "ip": "10.42.0.50", "name": "asus"}]
+    assert pinned == [{"mac": "02:11:22:33:44:55", "ip": "10.42.0.50", "name": "asus"}]
     try:
-        normalize_reservations([{"mac": "f0:2f:74:91:43:50", "ip": "10.42.0.1", "name": "gw"}], "10.42.0.1/24")
+        normalize_reservations([{"mac": "02:11:22:33:44:55", "ip": "10.42.0.1", "name": "gw"}], "10.42.0.1/24")
     except ShareError:
         pass
     else:
@@ -2152,14 +2152,14 @@ def _self_test():
     else:
         raise SystemExit("network address was accepted")
     neigh = parse_neigh(
-        "10.42.0.221 lladdr f0:2f:74:91:43:50 REACHABLE\n"
-        "fe80::1 lladdr f0:2f:74:91:43:50 STALE\n"
-        "2605:59c0:568e:d614:f22f:74ff:fe91:4350 lladdr f0:2f:74:91:43:50 STALE\n"
+        "10.42.0.221 lladdr 02:11:22:33:44:55 REACHABLE\n"
+        "fe80::1 lladdr 02:11:22:33:44:55 STALE\n"
+        "2001:db8::20 lladdr 02:11:22:33:44:55 STALE\n"
         "10.42.0.20 FAILED\n"
     )
     assert len(neigh) == 1
     assert neigh[0]["ipv4"] == "10.42.0.221"
-    assert neigh[0]["ipv6"].startswith("2605:")
+    assert neigh[0]["ipv6"].startswith("2001:db8:")
     routes = "192.168.4.0/24 dev wlp3s0 proto kernel scope link src 192.168.4.229\n"
     assert address_overlaps("192.168.4.1/24", routes) == "192.168.4.0/24"
     assert address_overlaps("10.42.0.1/24", routes) == ""

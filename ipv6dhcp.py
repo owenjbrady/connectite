@@ -1218,30 +1218,30 @@ class Service:
 
 def self_test():
     delegated = [
-        ipaddress.ip_network("2605:59c0:568e:d614::/62"),
+        ipaddress.ip_network("2000:db8:0:d614::/62"),
         ipaddress.ip_network("fd04:1305:1778:14::/62"),
     ]
-    onlink = [ipaddress.ip_network("2605:59c0:568e:d614::/64")]
+    onlink = [ipaddress.ip_network("2000:db8:0:d614::/64")]
     spares = spare_prefixes(delegated, onlink)
     global_spares = [sub for _parent, sub in spares if sub.is_global]
     assert [str(net) for net in global_spares] == [
-        "2605:59c0:568e:d615::/64",
-        "2605:59c0:568e:d616::/64",
-        "2605:59c0:568e:d617::/64",
+        "2000:db8:0:d615::/64",
+        "2000:db8:0:d616::/64",
+        "2000:db8:0:d617::/64",
     ]
     assert all(not sub.overlaps(onlink[0]) for _parent, sub in spares)
     assert "d615::/64" in format_prefixes([sub for _parent, sub in spares])
-    network = ipaddress.ip_network("2605:59c0:568e:d614::/64")
-    assert format_address_range(network).startswith("2605:59c0:568e:d614::100")
+    network = ipaddress.ip_network("2000:db8:0:d614::/64")
+    assert format_address_range(network).startswith("2000:db8:0:d614::100")
     assert client_dns_config(["1.1.1.1", "1.0.0.1"]).startswith("dhcp-option=option:dns-server,1.1.1.1,1.0.0.1\n")
     assert "server=1.0.0.1\n" in client_dns_config(["1.1.1.1", "2606:4700:4700::1111", "1.0.0.1"])
     assert client_dns_config([]) == ""
     lan = lan_dhcp_config(
         [],
-        [("f0:2f:74:91:43:50", "10.42.0.50", "asus")],
+        [("02:11:22:33:44:55", "10.42.0.50", "asus")],
         "10.42.0.1",
     )
-    assert "dhcp-host=f0:2f:74:91:43:50,10.42.0.50,asus" in lan
+    assert "dhcp-host=02:11:22:33:44:55,10.42.0.50,asus" in lan
     assert "address=/asus.lan/10.42.0.50" in lan
     assert "address=/connectite.lan/10.42.0.1" in lan
     assert "dhcp-option=option:ntp-server,10.42.0.1" in lan
@@ -1254,7 +1254,7 @@ def self_test():
     assert packet[16] == 3 and packet[19] & 0xC0 == 0xC0
 
     engine = Engine(server_duid("00:e0:4c:6d:4e:16"))
-    engine.configure(network, 120, 280, spares, {ipaddress.IPv6Address("2605:59c0:568e:d614::1")}, [])
+    engine.configure(network, 120, 280, spares, {ipaddress.IPv6Address("2000:db8:0:d614::1")}, [])
     client = b"\x00\x03\x00\x01\xf0\x2f\x74\x91\x43\x50"
     solicit = bytes([SOLICIT, 0, 0, 7]) + opt(CLIENTID, client) + opt(IA_NA, struct.pack("!III", 1, 0, 0))
     solicit += opt(IA_PD, struct.pack("!III", 2, 0, 0)) + opt(RAPID_COMMIT, b"")
@@ -1266,7 +1266,7 @@ def self_test():
     assert iaid == 1
     address = _ia_addresses(inner)[0]
     assert address in network
-    assert address != ipaddress.IPv6Address("2605:59c0:568e:d614::1")
+    assert address != ipaddress.IPv6Address("2000:db8:0:d614::1")
     host = int(address) - int(network.network_address)
     assert HOST_FIRST <= host <= HOST_LAST
     limited = Engine(engine.server_id)
@@ -1284,7 +1284,7 @@ def self_test():
     for code, payload in pd_inner:
         if code == IAPREFIX:
             given.append(ipaddress.ip_network((ipaddress.IPv6Address(payload[9:25]), payload[8]), strict=False))
-    assert ipaddress.ip_network("2605:59c0:568e:d615::/64") in given
+    assert ipaddress.ip_network("2000:db8:0:d615::/64") in given
     assert network not in given
     renew = bytes([RENEW, 0, 0, 8]) + opt(CLIENTID, client) + opt(SERVERID, engine.server_id)
     renew += opt(IA_NA, struct.pack("!III", 1, 0, 0) + opt(IAADDR, socket.inet_pton(socket.AF_INET6, str(address)) + struct.pack("!II", 0, 0)))

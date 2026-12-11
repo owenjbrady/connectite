@@ -26,15 +26,15 @@ Choose no internet when the LAN should stand on its own. Devices can still reach
 
 ## Screenshots
 
-These pictures are the Connectite window and the status page on this computer.
+The WAN is Home Wi-Fi and the LAN is an Ethernet adapter. The names in these pictures are examples.
 
-![The Connectite window. The WAN is the Wi-Fi this computer is using, and the LAN is set to a Wi-Fi broadcast.](docs/images/gui.png)
+![The Connectite window while sharing over Ethernet. The WAN is Home Wi-Fi and the LAN is Ethernet.](docs/images/gui.png)
 
 ![Address ranges, DNS, and the sharing controls.](docs/images/gui-settings.png)
 
 While sharing is running, a device on the LAN opens the status page at http://connectite.lan/. It shows the gateway, the battery, the WAN, and the devices Connectite can see.
 
-![The Connectite status page.](docs/images/status.png)
+![The Connectite status page, with example addresses.](docs/images/status.png)
 
 The installer covers LMDE, Debian, Ubuntu, and other Debian and Ubuntu derivatives. Other distributions are not covered. Connectite needs NetworkManager, GTK 3, dnsmasq, and systemd.
 
