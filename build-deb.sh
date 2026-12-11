@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the Connectite .deb for LMDE, Debian, and Ubuntu.
+# Builds the Connectite .deb for LMDE, Debian, and Ubuntu.
 # By Owen Brady
 set -eu
 
