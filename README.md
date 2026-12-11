@@ -2,6 +2,18 @@
 
 Connectite is an easy software router for LMDE, Debian, and Ubuntu. It lets this computer share a connection with other devices.
 
+## Download
+
+The package is [connectite_1.3_all.deb](https://github.com/owenjbrady/connectite/releases/download/v1.3/connectite_1.3_all.deb).
+
+```bash
+sudo apt install ./connectite_1.3_all.deb
+```
+
+`apt` installs the packages Connectite needs. Remove it later with `sudo apt remove connectite`.
+
+You can also build that package from the source, or run `./install.sh`. Those steps are further down.
+
 You pick two sides, then start.
 
 The **WAN** is the connection this computer already has. That might be Wi-Fi, an Ethernet cable, or no internet at all. Choose it first. When devices need the internet, their traffic leaves through the WAN.

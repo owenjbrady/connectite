@@ -5,7 +5,9 @@ set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 APP_ID=connectite
-VERSION=1.0
+# Desktop Entry Version is the file spec, not the app version. This name
+# stays clear of VERSION, which /etc/os-release overwrites when it is read.
+DESKTOP_VERSION=1.0
 
 # Runtime packages. polkit is polkitd on current Debian, Ubuntu, and LMDE,
 # and policykit-1 on older Ubuntu releases. One of those two is required.
@@ -155,7 +157,7 @@ EOF
 
     cat > "$apps/connectite.desktop" << EOF
 [Desktop Entry]
-Version=$VERSION
+Version=$DESKTOP_VERSION
 Type=Application
 Name=Connectite
 GenericName=Easy software router

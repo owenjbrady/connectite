@@ -58,7 +58,7 @@ Section: net
 Priority: optional
 Architecture: all
 Depends: python3, python3-gi, gir1.2-gtk-3.0, gir1.2-gdkpixbuf-2.0, network-manager, dnsmasq-base, wpasupplicant, wireless-regdb, iw, iproute2, polkitd | policykit-1
-Maintainer: Owen Brady
+Maintainer: Owen Brady <11199341+owenjbrady@users.noreply.github.com>
 Description: Easy software router
  Connectite for Linux is an easy software router for LMDE, Debian, and Ubuntu.
  The WAN is the connection this computer already has. The LAN is the network it creates.
@@ -101,7 +101,7 @@ EOF
 chmod 0755 "$STAGE/DEBIAN/postrm"
 
 OUT="$ROOT/${PKG}_${VERSION}_all.deb"
-chmod 755 "$STAGE"
+find "$STAGE" -type d -exec chmod 755 {} +
 dpkg-deb --root-owner-group --build "$STAGE" "$OUT"
 echo "Built $OUT"
 echo "Install it with: sudo apt install ./$(basename "$OUT")"
