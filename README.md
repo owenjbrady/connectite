@@ -1,18 +1,18 @@
 # Connectite for Linux
 
-Easy software router for Debian and Ubuntu
+Connectite is an easy software router for LMDE, Debian, and Ubuntu. It lets this computer share a connection with other devices.
 
-By Owen Brady
+You pick two sides, then start.
 
-Connectite for Linux is an easy software router for LMDE, Debian, and Ubuntu.
+The **WAN** is the connection this computer already has. That might be Wi-Fi, an Ethernet cable, or no internet at all. Choose it first. When devices need the internet, their traffic leaves through the WAN.
 
-The WAN is the connection this computer already has. That is where the internet comes from: a Wi-Fi network, an Ethernet cable, or nothing. Choose it first. Devices on the LAN use the WAN when they need the internet. Choose no internet when the LAN should stand on its own. Devices can still reach this computer and each other.
+The **LAN** is the network Connectite creates. Choose any Ethernet adapter, or a Wi-Fi broadcast, for the devices that will use it. Connectite is their gateway. It gives them addresses, names such as connectite.lan, a clock, and a status page, and it sends their internet traffic out the WAN.
 
-The LAN is the network Connectite creates. Choose any Ethernet adapter, or a Wi-Fi broadcast, for the devices that will use it. Connectite is their gateway. It gives them addresses, names such as connectite.lan, a clock, and a status page, and it sends their internet traffic out the WAN. To feed another router, plug the LAN adapter into that router's WAN port.
+To feed another router, plug the LAN adapter into that router's WAN port. Use two different adapters. The WAN adapter stays on its current network. The LAN adapter becomes the new network. The computer stays awake while routing, including with the lid closed.
 
-Use two different adapters. The WAN adapter stays on its current network. The LAN adapter becomes the new network. The computer stays awake while routing, including with the lid closed.
+Choose no internet when the LAN should stand on its own. Devices can still reach this computer and each other.
 
-It runs on LMDE, Debian, and Ubuntu, including other Debian and Ubuntu derivatives. The installer and the package are for those systems. Connectite needs NetworkManager, GTK 3, dnsmasq, and systemd. Other distributions are not covered by the installer.
+The installer covers LMDE, Debian, Ubuntu, and other Debian and Ubuntu derivatives. Other distributions are not covered. Connectite needs NetworkManager, GTK 3, dnsmasq, and systemd.
 
 Press **Help** in the Connectite window for the same guide while the app is open.
 
@@ -77,9 +77,19 @@ sudo apt install ./connectite_1.3_all.deb
 
 Open **Connectite** from the application menu, or run `connectite`.
 
-Choose the WAN first, then the LAN, then start. The WAN can be no internet, and the LAN still comes up as a private network. To feed another router, plug the LAN adapter into that router's WAN port. Pin a device to keep its address and give it a name such as asus.lan. Stay awake while routing keeps the lid from suspending the computer. Closing the window leaves the router running. Stop sharing turns the LAN adapter back into a normal connection.
+Choose the WAN first, then the LAN, then press **Start sharing**. The WAN can be no internet, and the LAN still comes up as a private network. To feed another router, plug the LAN adapter into that router's WAN port.
 
-Open **IP range and DNS** before starting. The IPv4 range can be 10.42.0.1/24, 192.168.137.1/24, 192.168.42.1/24, 172.16.42.1/24, 10.10.10.1/24, or a custom address. The IPv4 DHCP pool can be the standard range, the whole network except the gateway, 20 addresses, or a custom first and last address. The IPv6 range can stay on the prefix from the internet connection, or use fd42:4242:4242::/64, fd00:10:42::/64, fd12:3456:789a::/64, or a custom /64. From the internet connection gives devices a public prefix. A chosen range is a private IPv6 network. The IPv6 DHCP pool can be ::100–::1ff, ::2–::ffff, 20 addresses, or a custom first and last host. DNS can stay on this computer, or use Cloudflare, Google, Quad9, or up to four addresses you enter. A share that is already running keeps its current ranges and DNS until you stop it and start it again.
+Pin a device to keep its address, and give it a name such as asus.lan. **Stay awake while routing** keeps the lid from suspending the computer. Closing the window leaves the router running. **Stop sharing** turns the LAN adapter back into a normal connection.
+
+Open **IP range and DNS** before starting if you want to change the defaults.
+
+- IPv4 can be 10.42.0.1/24, 192.168.137.1/24, 192.168.42.1/24, 172.16.42.1/24, 10.10.10.1/24, or an address you type.
+- The IPv4 DHCP pool can be the standard range, the whole network except the gateway, 20 addresses, or a first and last address you choose.
+- IPv6 can stay on the prefix from the internet connection, or use fd42:4242:4242::/64, fd00:10:42::/64, fd12:3456:789a::/64, or a /64 you type. From the internet connection gives devices a public prefix. A range you choose is a private IPv6 network.
+- The IPv6 DHCP pool can be ::100–::1ff, ::2–::ffff, 20 addresses, or a first and last host you choose.
+- DNS can stay on this computer, or use Cloudflare, Google, Quad9, or up to four addresses you enter.
+
+A share that is already running keeps its current ranges and DNS until you stop it and start it again.
 
 **Wi-Fi broadcast** is the Wi-Fi network Connectite creates on the LAN. The name, encryption, frequency, channel, and password appear only when the LAN is a Wi-Fi adapter. Encryption can be WPA2 Personal, WPA3 Personal, Enhanced Open, or Open. Frequency can be Automatic, 2.4 GHz, or 5 GHz. After you pick 2.4 GHz or 5 GHz, you can also pick a channel. WPA2 and WPA3 ask for a password of 8 to 63 characters. Enhanced Open and Open do not.
 
@@ -98,18 +108,18 @@ For a user install, run `./uninstall.sh --user`. Removing the app does not stop 
 
 ## Troubleshooting
 
-`./install.sh --check` says the system is not supported. Connectite reads `/etc/os-release` and accepts LMDE, Debian, Ubuntu, and a derivative whose `ID` or `ID_LIKE` contains `debian`, `ubuntu`, `linuxmint`, or `lmde`.
+**The check says this system is not supported.** Connectite reads `/etc/os-release` and accepts LMDE, Debian, Ubuntu, and a derivative whose `ID` or `ID_LIKE` contains `debian`, `ubuntu`, `linuxmint`, or `lmde`.
 
-`./install.sh --user` lists missing packages. Run `./install.sh` so `apt` can install them. A user install cannot add system packages.
+**A user install lists missing packages.** Run `./install.sh` so `apt` can install them. A user install cannot add system packages.
 
-The shared adapter stays on "getting an address" before sharing starts. Both ends are waiting for DHCP. Start sharing and Connectite hands out addresses.
+**The shared adapter stays on "getting an address".** Both ends are waiting for DHCP. Start sharing and Connectite hands out addresses.
 
-IPv6 says it is waiting for a prefix. The upstream router has not delegated a prefix to this computer yet.
+**IPv6 says it is waiting for a prefix.** The upstream router has not delegated a prefix to this computer yet.
 
-DHCPv6 says it needs an administrator password. Approve the prompt. Connectite then listens for IPv6 DHCP and keeps doing so until you press Stop sharing. Closing the window does not stop it.
+**DHCPv6 asks for an administrator password.** Approve the prompt. Connectite then listens for IPv6 DHCP until you press Stop sharing. Closing the window does not stop it.
 
-A router on the shared adapter has an address, but devices behind it do not. IPv6 DHCP hands that router one of the spare prefixes when upstream delegated a larger block, such as a /62 or a /56. The status line lists those prefixes. The router has to request a prefix; Connectite cannot assign one until it asks.
+**A router on the LAN has an address, but the devices behind it do not.** IPv6 DHCP hands that router one of the spare prefixes when upstream delegated a larger block, such as a /62 or a /56. The status line lists those prefixes. The router has to request a prefix. Connectite cannot assign one until it asks.
 
-NetworkManager refuses a change. The desktop user needs polkit, from `polkitd` or `policykit-1`. The system installer installs it. Log out and back in if the permission was added while you were logged in.
+**NetworkManager refuses a change.** The desktop user needs polkit, from `polkitd` or `policykit-1`. The system installer installs it. Log out and back in if the permission was added while you were logged in.
 
-The frequency is blank. Install `iw`. Connectite looks for it on `PATH` and in `/usr/sbin`.
+**The frequency is blank.** Install `iw`. Connectite looks for it on `PATH` and in `/usr/sbin`.
