@@ -1,7 +1,5 @@
 # Connectite for Linux
 
-Connectite is an easy software router for LMDE, Debian, and Ubuntu. It shares the connection this computer already has with other devices.
-
 ## Download
 
 Get [connectite_1.3_all.deb](https://github.com/owenjbrady/connectite/releases/download/v1.3/connectite_1.3_all.deb) and install it:
