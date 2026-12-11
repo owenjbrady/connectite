@@ -38,9 +38,17 @@ Press Start sharing.
 
 Stay awake while routing keeps this computer awake, including with the lid closed, until you press Stop sharing. Closing the window leaves the router running. The first time these services start, approve the administrator prompt.
 
-Select a device and pin it to keep that address. A name such as asus is reached as asus.lan. connectite.lan is this computer. The LAN is offered the time from this computer, and http://connectite.lan/ shows the link, the battery, and the devices. Pins, names, and the clock apply the next time sharing starts.
+Select a device and pin it to keep that address. A name such as asus is reached as asus.lan. connectite.lan is this computer. The LAN is offered the time from this computer. Pins, names, and the clock apply the next time sharing starts.
 
 Closing the window leaves sharing running. Open Connectite again and press Stop sharing to turn that adapter back into a normal connection.
+
+Status page
+
+While sharing is running, a device on the LAN can open a status page in its browser. The address is http://connectite.lan/. The same page is also at the LAN gateway, such as http://10.42.0.1/ when that is the address you chose.
+
+The page is separate from the Connectite window. It shows the gateway address, the battery, the WAN connection, and the devices Connectite can see. It does not show the Wi-Fi password.
+
+The name connectite.lan works after a device takes a new address from Connectite. Closing the window leaves the page up. Stop sharing takes it down. The first time this starts, approve the administrator prompt.
 
 Wi-Fi broadcast
 

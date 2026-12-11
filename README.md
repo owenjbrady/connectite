@@ -81,6 +81,14 @@ Choose the WAN first, then the LAN, then press **Start sharing**. The WAN can be
 
 Pin a device to keep its address, and give it a name such as asus.lan. **Stay awake while routing** keeps the lid from suspending the computer. Closing the window leaves the router running. **Stop sharing** turns the LAN adapter back into a normal connection.
 
+### Status page
+
+While sharing is running, open a browser on a device that is on the LAN and go to http://connectite.lan/. You can also use the gateway address directly, such as http://10.42.0.1/ with the usual range.
+
+That page is separate from the Connectite window. It shows the gateway, the battery, the WAN connection, and the devices Connectite can see. It does not show the Wi-Fi password.
+
+The name works after the device takes a new address. Closing the window leaves the page up. Stop sharing takes it down. The first time this starts, Connectite asks for an administrator password.
+
 Open **IP range and DNS** before starting if you want to change the defaults.
 
 - IPv4 can be 10.42.0.1/24, 192.168.137.1/24, 192.168.42.1/24, 172.16.42.1/24, 10.10.10.1/24, or an address you type.
