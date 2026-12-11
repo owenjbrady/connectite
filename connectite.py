@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Connectite for Linux — Internet Sharing Tool. By Owen Brady."""
+"""Connectite for Linux — easy software router. By Owen Brady."""
 
 from __future__ import annotations
 
@@ -558,7 +558,7 @@ class ShareWindow:
         except OSError:
             return (
                 f"{APP_NAME}\n{APP_DESCRIPTION}\nBy {APP_AUTHOR}\n\n"
-                "Choose the internet connection and the adapter to share over, then start sharing."
+                "Choose the WAN first, then the LAN, then start sharing."
             )
 
     def _help_dialog(self):

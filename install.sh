@@ -13,7 +13,7 @@ PACKAGES="python3 python3-gi gir1.2-gtk-3.0 gir1.2-gdkpixbuf-2.0 network-manager
 
 usage() {
     echo "Usage: ./install.sh [--user | --check]"
-    echo "Install Connectite for Linux, an internet sharing tool."
+    echo "Install Connectite for Linux, an easy software router for Debian and Ubuntu."
     echo "Works on LMDE, Debian, Ubuntu, and other Debian or Ubuntu derivatives."
     echo "  (no arguments)  install for everyone. Asks for an administrator password."
     echo "                  Installs: $PACKAGES"
