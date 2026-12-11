@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install Connectite for Linux on LMDE, Debian, Ubuntu, and their derivatives.
+# Installs Connectite on Debian, Ubuntu, and LMDE.
 # With no arguments, install it for everyone. --user copies it into the home
 # directory and does not install packages. --check only reports what is there.
 # By Owen Brady
