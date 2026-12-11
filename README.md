@@ -32,6 +32,10 @@ The WAN is Home Wi-Fi and the LAN is an Ethernet adapter. The names in these pic
 
 ![Address ranges, DNS, and the sharing controls.](docs/images/gui-settings.png)
 
+The WAN can be Ethernet instead. The LAN is then a Wi-Fi network, and the broadcast options appear. Encryption here is WPA2 Personal.
+
+![Ethernet in, and a Wi-Fi broadcast out, with WPA2 Personal selected.](docs/images/gui-wifi.png)
+
 While sharing is running, a device on the LAN opens the status page at http://connectite.lan/. It shows the gateway, the battery, the WAN, and the devices Connectite can see.
 
 ![The Connectite status page, with example addresses.](docs/images/status.png)
