@@ -1,4 +1,4 @@
-# Python bytecode, and the .deb. The package is attached to the GitHub release.
+# Ignores Python bytecode and the built .deb.
 __pycache__/
 *.pyc
 *.deb
