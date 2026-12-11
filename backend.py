@@ -1,4 +1,4 @@
-"""NetworkManager side of Connectite.
+"""Starts and stops the LAN with NetworkManager.
 
 Starts and stops the LAN. The WAN is the connection this computer already
 has, including no internet. The LAN is any Ethernet adapter, or a Wi-Fi
