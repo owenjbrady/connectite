@@ -26,7 +26,7 @@ If you pick no internet, you still get the local network. Devices can reach this
 
 ## Screenshots
 
-In this one, the WAN is Home Wi-Fi and the LAN is Ethernet. The names in the pictures are made up.
+In this one, the WAN is Home Wi-Fi and the LAN is Ethernet.
 
 ![The Connectite window while sharing over Ethernet. The WAN is Home Wi-Fi and the LAN is Ethernet.](docs/images/gui.png)
 
