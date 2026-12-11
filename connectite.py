@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Connectite window.
+"""The window where you pick the WAN, the LAN, and start sharing.
 
 GTK app for the easy software router. Pick the WAN and the LAN, change
 the ranges and DNS, pin a device, and start or stop sharing. Closing the
