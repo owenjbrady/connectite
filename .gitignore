@@ -1,3 +1,4 @@
+# Python bytecode, and the .deb. The package is attached to the GitHub release.
 __pycache__/
 *.pyc
 *.deb

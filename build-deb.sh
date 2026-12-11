@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build a Debian package of Connectite for Linux.
+# Build the Connectite .deb for LMDE, Debian, and Ubuntu.
 # By Owen Brady
 set -eu
 
@@ -61,9 +61,11 @@ Depends: python3, python3-gi, gir1.2-gtk-3.0, gir1.2-gdkpixbuf-2.0, network-mana
 Maintainer: Owen Brady <11199341+owenjbrady@users.noreply.github.com>
 Description: Easy software router
  Connectite for Linux is an easy software router for LMDE, Debian, and Ubuntu.
- The WAN is the connection this computer already has. The LAN is the network it creates.
- Wi-Fi can use WPA2, WPA3, Enhanced Open, or Open, on 2.4 GHz or 5 GHz.
- IPv6 sharing serves DHCPv6 addresses and can delegate a prefix to a router.
+ The WAN is the connection this computer already has. That can be Wi-Fi,
+ Ethernet, or no internet. The LAN is any Ethernet adapter, or a Wi-Fi broadcast.
+ A Wi-Fi broadcast can use WPA2, WPA3, Enhanced Open, or Open, on 2.4 GHz or 5 GHz.
+ The LAN gets addresses, names, a clock, and a status page. IPv6 DHCP can
+ hand a spare prefix to another router.
 EOF
 
 cat > "$STAGE/DEBIAN/prerm" << 'EOF'

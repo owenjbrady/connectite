@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""DHCPv6 for a shared adapter.
+"""Root helper for Connectite.
 
-NetworkManager shared mode announces an IPv6 prefix and serves IPv4 DHCP.
-It does not answer DHCPv6. This program assigns addresses on the shared
-prefix and delegates the other prefixes upstream gave this computer, then
-routes each delegated prefix to the router that asked for it.
+NetworkManager announces an IPv6 prefix and serves IPv4 DHCP. It does not
+answer DHCPv6. This program assigns addresses on the LAN prefix and
+delegates the other prefixes upstream gave this computer, then routes each
+delegated prefix to the router that asked for it. It listens on UDP 547.
 
-It listens on UDP 547, so it has to run as root.
+It also writes the DHCP options NetworkManager's dnsmasq reads: DNS, pinned
+addresses, names such as connectite.lan, and the clock.
+
+The same program serves the status page on port 80 and a small clock on
+UDP 123, both bound to the LAN address. Stay-awake is held here, so closing
+the window does not drop it. It has to run as root.
 """
 
 from __future__ import annotations
@@ -1621,7 +1626,9 @@ def stop_router_process():
 
 
 def main(argv):
-    parser = argparse.ArgumentParser(description="DHCPv6 server for Connectite sharing")
+    parser = argparse.ArgumentParser(
+        description="Connectite helper for IPv6 DHCP, the status page, the clock, and stay-awake"
+    )
     parser.add_argument("--iface")
     parser.add_argument("--upstream", default="")
     parser.add_argument("--stop", action="store_true")

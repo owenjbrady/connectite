@@ -5,8 +5,8 @@
 <policyconfig>
   <vendor>Owen Brady</vendor>
   <action id="com.owenbrady.connectite.dhcp6">
-    <description>Provide IPv6 DHCP for Connectite</description>
-    <message>Authentication is needed to provide IPv6 DHCP on the shared adapter</message>
+    <description>Run Connectite's network helper</description>
+    <message>Authentication is needed to run IPv6 DHCP, the status page, and stay-awake for Connectite</message>
     <defaults>
       <allow_any>no</allow_any>
       <allow_inactive>no</allow_inactive>
@@ -16,8 +16,8 @@
     <annotate key="org.freedesktop.policykit.exec.allow_gui">true</annotate>
   </action>
   <action id="com.owenbrady.connectite.dhcp6-system">
-    <description>Provide IPv6 DHCP for Connectite</description>
-    <message>Authentication is needed to provide IPv6 DHCP on the shared adapter</message>
+    <description>Run Connectite's network helper</description>
+    <message>Authentication is needed to run IPv6 DHCP, the status page, and stay-awake for Connectite</message>
     <defaults>
       <allow_any>no</allow_any>
       <allow_inactive>no</allow_inactive>

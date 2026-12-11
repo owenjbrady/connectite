@@ -1,9 +1,10 @@
-"""Share this computer's internet with NetworkManager.
+"""NetworkManager side of Connectite.
 
-Connectite is the router. WAN is the internet coming in, or no internet at
-all. LAN is the Wi-Fi broadcast or the Ethernet adapter going out. The LAN
-keeps DHCP, DNS names, a clock, and a status page. A Wi-Fi broadcast uses
-WPA2, WPA3, Enhanced Open, or Open, on 2.4 GHz or 5 GHz.
+Starts and stops the LAN. The WAN is the connection this computer already
+has, including no internet. The LAN is any Ethernet adapter, or a Wi-Fi
+broadcast. This sets the address range, DNS, and pinned devices, then asks
+the root helper for IPv6, the clock, the status page, and stay-awake.
+Stop sharing puts the LAN adapter back on a normal DHCP client.
 """
 
 from __future__ import annotations

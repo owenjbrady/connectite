@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Connectite for Linux — easy software router. By Owen Brady."""
+"""The Connectite window.
+
+GTK app for the easy software router. Pick the WAN and the LAN, change
+the ranges and DNS, pin a device, and start or stop sharing. Closing the
+window leaves a running share alone. By Owen Brady.
+"""
 
 from __future__ import annotations
 
