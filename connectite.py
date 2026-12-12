@@ -61,7 +61,7 @@ APP_NAME = "Connectite for Linux"
 APP_DESCRIPTION = "Easy software router for Debian and Ubuntu"
 LAUNCHER_NAME = "Connectite"
 APP_AUTHOR = "Owen Brady"
-APP_VERSION = "1.3.6"
+APP_VERSION = "1.3.7"
 APP_DIR = Path(__file__).resolve().parent
 DESKTOP_NAME = "connectite.desktop"
 AUTOSTART_DIR = Path.home() / ".config" / "autostart"
@@ -395,7 +395,11 @@ def target_label(device):
 
 
 def source_label(device):
-    if device["type"] == "wifi":
+    if device.get("phone"):
+        base = "Android phone"
+        if device.get("phone_name"):
+            base = f"{base} · {device['phone_name']}"
+    elif device["type"] == "wifi":
         name = device["ssid"] or device["connection"] or device["iface"]
         base = f"Wi-Fi · {name}"
         if device.get("freq"):
@@ -1026,6 +1030,8 @@ class ShareWindow:
             self.source_hint.set_text(f"WAN is {default_name}. Traffic from the LAN leaves through it.")
         targets = []
         for device in devices:
+            if device.get("phone"):
+                continue
             if device["type"] == "ethernet":
                 targets.append((f"ethernet:{device['iface']}", target_label(device)))
             elif device["type"] == "wifi":
@@ -1639,6 +1645,13 @@ class ShareWindow:
 
 
 def _update_self_test():
+    assert source_label(
+        {"type": "ethernet", "iface": "usb0", "ipv4": "192.168.42.20", "phone": True, "phone_name": "Pixel 8"}
+    ) == "Android phone · Pixel 8 · 192.168.42.20"
+    assert source_label(
+        {"type": "ethernet", "iface": "usb0", "ipv4": "", "phone": True, "phone_name": ""}
+    ) == "Android phone"
+    assert source_label({"type": "ethernet", "iface": "enp0s1", "ipv4": "", "phone": False}) == "Ethernet · enp0s1"
     assert parse_version("v1.3.6") == (1, 3, 6)
     assert parse_version("1.3") == (1, 3)
     assert parse_version("1.3.6-extra") == ()

@@ -1,8 +1,8 @@
 """Starts and stops the LAN with NetworkManager.
 
 Starts and stops the LAN. The WAN is the connection this computer already
-has, including no internet. The LAN is any Ethernet adapter, or a Wi-Fi
-broadcast. This sets the address range, DNS, and pinned devices, then asks
+has, including a USB Android phone or no internet. The LAN is any Ethernet
+adapter, or a Wi-Fi broadcast. This sets the address range, DNS, and pinned devices, then asks
 the root helper for IPv6, the status page, and stay-awake.
 Stop sharing puts the LAN adapter back on a normal DHCP client.
 """
@@ -16,6 +16,7 @@ import re
 import shutil
 import stat
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -27,6 +28,40 @@ DHCP6_STATUS = Path("/run/connectite/ipv6-dhcp.json")
 ROUTER_STATUS = Path("/run/connectite/router.json")
 LOCAL_WAN = "none"
 LOCAL_IPV6 = "fd42:4242:4242::1/64"
+# USB idVendor values for handsets. Dongle vendors stay ordinary Ethernet.
+_PHONE_VENDORS = frozenset(
+    {
+        "18d1",  # Google
+        "04e8",  # Samsung
+        "22b8",  # Motorola
+        "0bb4",  # HTC
+        "2717",  # Xiaomi
+        "2a70",  # OnePlus
+        "22d9",  # OPPO
+        "2d95",  # vivo
+        "0fce",  # Sony
+        "1004",  # LG
+        "04c5",  # Fujitsu
+        "04dd",  # Sharp
+    }
+)
+_NIC_VENDORS = frozenset(
+    {
+        "0b95",  # ASIX
+        "0bda",  # Realtek
+        "0fe6",  # Davicom
+        "9710",  # MosChip
+        "2357",  # TP-Link
+        "2001",  # D-Link
+        "13b1",  # Linksys
+        "0846",  # Netgear
+        "0df6",  # Sitecom
+        "07a6",  # ADMtek
+        "7392",  # Edimax
+    }
+)
+_PHONE_GENERIC = frozenset({"", "android", "rndis", "ncm", "linux", "gadget", "usb"})
+_NOT_A_PHONE = re.compile(r"ethernet|gigabit|\blan\b|dock|adapter|ax881|rtl815", re.I)
 DHCP6_LIBEXEC = (
     Path("/usr/local/libexec/connectite-ipv6-dhcp"),
     Path("/usr/libexec/connectite-ipv6-dhcp"),
@@ -283,6 +318,69 @@ def format_dns_choice(v4, v6):
     if not servers:
         return "This computer"
     return ", ".join(servers)
+
+
+def _sysfs_text(path):
+    try:
+        return Path(path).read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return ""
+
+
+def usb_identity(iface, sysfs=None):
+    """Driver and USB names for a network port. Empty when it is not USB."""
+    root = Path(sysfs) if sysfs is not None else Path("/sys")
+    link = root / "class" / "net" / iface / "device"
+    try:
+        device = link.resolve(strict=True)
+    except OSError:
+        return "", "", "", ""
+    driver = ""
+    try:
+        driver_link = device / "driver"
+        if driver_link.exists():
+            driver = driver_link.resolve().name
+    except OSError:
+        driver = ""
+    usb = device.parent if ":" in device.name else device
+    return (
+        driver,
+        _sysfs_text(usb / "idVendor").lower(),
+        _sysfs_text(usb / "manufacturer"),
+        _sysfs_text(usb / "product"),
+    )
+
+
+def _phone_model(manufacturer, product):
+    product = re.sub(r"[_\s]+android$", "", (product or "").strip(), flags=re.I).strip(" _")
+    manufacturer = (manufacturer or "").strip()
+    if product.lower() not in _PHONE_GENERIC and "rndis" not in product.lower():
+        return product
+    if manufacturer.lower() not in _PHONE_GENERIC:
+        return manufacturer
+    return ""
+
+
+def android_phone_name(driver, vendor, manufacturer, product):
+    """Model name, 'Android phone', or '' when this port is not a USB phone."""
+    driver = os.path.basename(driver or "")
+    vendor = (vendor or "").lower()
+    if vendor in _NIC_VENDORS:
+        return ""
+    rndis = driver == "rndis_host"
+    gadget = driver in {"cdc_ncm", "cdc_ether"}
+    text = f"{manufacturer} {product}".lower()
+    handset = vendor in _PHONE_VENDORS or "android" in text
+    if gadget and _NOT_A_PHONE.search(product or ""):
+        return ""
+    if not rndis and not (gadget and handset):
+        return ""
+    return _phone_model(manufacturer, product) or "Android phone"
+
+
+def android_tether(iface, sysfs=None):
+    driver, vendor, manufacturer, product = usb_identity(iface, sysfs)
+    return android_phone_name(driver, vendor, manufacturer, product)
 
 
 def wan_iface(source):
@@ -1221,6 +1319,7 @@ class Backend:
                 if key.startswith("IP6.ADDRESS") and not value.startswith("fe80:"):
                     ipv6 = value
                     break
+            phone = android_tether(iface) if kind == "ethernet" else ""
             devices.append(
                 {
                     "iface": iface,
@@ -1234,6 +1333,8 @@ class Backend:
                     "ipv6_prefix": _prefix(ipv6),
                     "ssid": "",
                     "freq": "",
+                    "phone": bool(phone),
+                    "phone_name": "" if phone in {"", "Android phone"} else phone,
                 }
             )
             if kind == "wifi" and connected:
@@ -1286,7 +1387,15 @@ class Backend:
                     reached = self._wan_reaches(wan_dev, wan_gw)
                     via = f" via {wan_gw}" if wan_gw else ""
                     state = "passing traffic" if reached else "no reply from the gateway"
-                    sharing["wan_text"] = f"WAN       {wan_dev}{via}  {state}"
+                    place = wan_dev
+                    for item in devices:
+                        if item["iface"] != wan_dev or not item.get("phone"):
+                            continue
+                        place = "Android phone"
+                        if item.get("phone_name"):
+                            place = f"{place} · {item['phone_name']}"
+                        break
+                    sharing["wan_text"] = f"WAN       {place}{via}  {state}"
                 lan_rx, lan_tx = _iface_bytes(device["iface"])
                 sharing["traffic"] = (
                     f"LAN data  received {format_bytes(lan_rx)}, sent {format_bytes(lan_tx)} since boot"
@@ -2202,6 +2311,46 @@ def _self_test():
     assert describe_security("") == "Open"
     assert describe_frequency("bg", 11) == "2.4 GHz, channel 11"
     assert describe_frequency("", 0) == "Automatic"
+    assert android_phone_name("rndis_host", "18d1", "Google", "Pixel 8") == "Pixel 8"
+    assert android_phone_name("cdc_ncm", "18d1", "Google", "Pixel 8") == "Pixel 8"
+    assert android_phone_name("cdc_ncm", "04e8", "samsung", "SAMSUNG_Android") == "SAMSUNG"
+    assert android_phone_name("rndis_host", "", "", "") == "Android phone"
+    assert android_phone_name("cdc_ncm", "1234", "Android", "Android") == "Android phone"
+    assert android_phone_name("cdc_ether", "0b95", "ASIX", "AX88179") == ""
+    assert android_phone_name("cdc_ncm", "0bda", "Realtek", "USB 10/100 LAN") == ""
+    assert android_phone_name("cdc_ether", "1111", "Acme", "USB Gigabit Ethernet") == ""
+    assert android_phone_name("cdc_ncm", "1234", "Acme", "Dock") == ""
+    assert android_phone_name("e1000e", "", "", "") == ""
+    assert android_tether("not-a-real-iface") == ""
+    phone_root = Path(tempfile.mkdtemp(prefix="connectite-phone-"))
+    try:
+        iface_dir = phone_root / "class" / "net" / "usb0"
+        interface = phone_root / "bus" / "1-1" / "1-1:1.0"
+        interface.mkdir(parents=True)
+        iface_dir.mkdir(parents=True)
+        (iface_dir / "device").symlink_to(interface)
+        driver = phone_root / "bus" / "drivers" / "rndis_host"
+        driver.mkdir(parents=True)
+        (interface / "driver").symlink_to(driver)
+        usb = interface.parent
+        (usb / "idVendor").write_text("18d1\n")
+        (usb / "manufacturer").write_text("Google\n")
+        (usb / "product").write_text("Pixel 8\n")
+        assert android_tether("usb0", phone_root) == "Pixel 8"
+        nic = phone_root / "class" / "net" / "enx1"
+        nic_if = phone_root / "bus" / "2-1" / "2-1:1.0"
+        nic_if.mkdir(parents=True)
+        nic.mkdir(parents=True)
+        (nic / "device").symlink_to(nic_if)
+        nic_driver = phone_root / "bus" / "drivers" / "cdc_ncm"
+        nic_driver.mkdir(parents=True)
+        (nic_if / "driver").symlink_to(nic_driver)
+        (nic_if.parent / "idVendor").write_text("0bda\n")
+        (nic_if.parent / "manufacturer").write_text("Realtek\n")
+        (nic_if.parent / "product").write_text("USB 10/100 LAN\n")
+        assert android_tether("enx1", phone_root) == ""
+    finally:
+        shutil.rmtree(phone_root)
     assert _security_label({"type": "ethernet"}, {}) == ""
     assert _frequency_label({"type": "wifi", "freq": "5 GHz"}, {}) == "5 GHz"
     assert _tool("iw").endswith("/iw") or _tool("iw") == "iw"

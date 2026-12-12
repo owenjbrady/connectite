@@ -4,7 +4,7 @@
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
-VERSION=1.3.6
+VERSION=1.3.7
 PKG=connectite
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
@@ -62,7 +62,7 @@ Maintainer: Owen Brady <11199341+owenjbrady@users.noreply.github.com>
 Description: Easy software router
  Connectite for Linux is an easy software router for LMDE, Debian, and Ubuntu.
  The WAN is the connection this computer already has. That can be Wi-Fi,
- Ethernet, or no internet. The LAN is any Ethernet adapter, or a Wi-Fi broadcast.
+ Ethernet, a USB Android phone, or no internet. The LAN is any Ethernet adapter, or a Wi-Fi broadcast.
  A Wi-Fi broadcast can use WPA2, WPA3, Enhanced Open, or Open, on 2.4 GHz or 5 GHz.
  The LAN gets addresses, names, and a status page. IPv6 DHCP can
  hand a spare prefix to another router.

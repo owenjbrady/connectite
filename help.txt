@@ -6,7 +6,9 @@ Connectite is an easy software router. It sits between two sides of the network.
 
 WAN and LAN
 
-The WAN is the connection this computer already has. That is where the internet comes from: a Wi-Fi network, an Ethernet cable, or nothing. Choose it first. Devices on the LAN use the WAN when they need the internet.
+The WAN is the connection this computer already has. That is where the internet comes from: a Wi-Fi network, an Ethernet cable, a USB Android phone, or nothing. Choose it first. Devices on the LAN use the WAN when they need the internet.
+
+To use a phone, plug it in and turn on USB tethering on the phone. Connectite lists it as Android phone. Choose Wi-Fi or a different Ethernet adapter as the LAN.
 
 Choose No internet, local network only when the LAN should stand on its own. Devices can still reach this computer and each other. With no internet, IPv6 uses a private range unless you chose another one.
 

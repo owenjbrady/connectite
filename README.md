@@ -2,10 +2,10 @@
 
 ## Download
 
-Get [connectite_1.3.6_all.deb](https://github.com/owenjbrady/connectite/releases/download/v1.3.6/connectite_1.3.6_all.deb) and install it:
+Get [connectite_1.3.7_all.deb](https://github.com/owenjbrady/connectite/releases/download/v1.3.7/connectite_1.3.7_all.deb) and install it:
 
 ```bash
-sudo apt install ./connectite_1.3.6_all.deb
+sudo apt install ./connectite_1.3.7_all.deb
 ```
 
 `apt` brings in the packages Connectite needs. When you want it gone, run `sudo apt remove connectite`.
@@ -14,7 +14,9 @@ You can build that same package from source, or use `./install.sh`. Both are cov
 
 You pick a WAN and a LAN, then start sharing.
 
-The **WAN** is the connection this computer is already using. That can be Wi-Fi, Ethernet, or no internet at all. Pick it first. Traffic from the other devices goes out that way.
+The **WAN** is the connection this computer is already using. That can be Wi-Fi, Ethernet, a USB Android phone, or no internet at all. Pick it first. Traffic from the other devices goes out that way.
+
+For a phone, plug it in and turn on USB tethering. Connectite shows it as Android phone. The LAN is still Wi-Fi or another Ethernet adapter.
 
 The **LAN** is the network Connectite sets up for those devices. Use any Ethernet adapter, or have this computer broadcast Wi-Fi. This computer is the gateway. It hands out addresses, names like connectite.lan, and a status page, and it sends their internet traffic out the WAN.
 
@@ -94,7 +96,7 @@ This copies Connectite into your home directory. It doesn't install packages. If
 ```bash
 chmod +x build-deb.sh
 ./build-deb.sh
-sudo apt install ./connectite_1.3.6_all.deb
+sudo apt install ./connectite_1.3.7_all.deb
 ```
 
 `apt` installs the same dependencies on LMDE, Debian, and Ubuntu. `sudo apt remove connectite` takes that install off.
