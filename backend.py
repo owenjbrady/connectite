@@ -1,10 +1,10 @@
 """Starts and stops the LAN with NetworkManager.
 
-Starts and stops the LAN. The WAN is the connection this computer already
-has, including a USB Android phone or no internet. The LAN is any Ethernet
-adapter, or a Wi-Fi broadcast. This sets the address range, DNS, and pinned devices, then asks
-the root helper for IPv6, the status page, and stay-awake.
-Stop sharing puts the LAN adapter back on a normal DHCP client.
+The WAN is the connection this computer already has: Wi-Fi, Ethernet, a
+USB Android phone, or no internet. The LAN is any Ethernet adapter, or a
+Wi-Fi broadcast. This sets the address range, DNS, and pinned devices, then
+asks the root helper for IPv6, the status page, and stay-awake. Stop sharing
+puts the LAN adapter back on a normal DHCP client.
 """
 
 from __future__ import annotations
