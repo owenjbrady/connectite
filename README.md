@@ -140,3 +140,4 @@ Add `--user` for a per-user install. Removing Connectite stops the privileged IP
 - **Downstream router receives an address, but clients behind it do not**: When upstream supplies a larger block (such as a `/62` or `/56`), Connectite delegates spare `/64` prefixes via DHCPv6-PD listed in the status line once the downstream router requests a prefix (`IA_PD`).
 - **NetworkManager rejects configuration changes**: Ensure `polkitd` (or `policykit-1`) is installed, then log out and back in if it was just added.
 - **Wi-Fi frequency appears blank**: Install `iw` (Connectite checks `PATH` and `/usr/sbin`).
+
