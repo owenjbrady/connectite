@@ -89,20 +89,29 @@ class ShareError(Exception):
 
 
 def run(args, timeout=40):
+    proc = subprocess.Popen(
+        args,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    with _root_proc_lock:
+        _active_procs.add(proc)
     try:
-        done = subprocess.run(
-            args,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise ShareError("NetworkManager took too long to answer.") from exc
-    if done.returncode != 0:
-        detail = (done.stderr or done.stdout or "").strip()
+        try:
+            stdout, stderr = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            _terminate_proc(proc)
+            proc.communicate()
+            raise ShareError("NetworkManager took too long to answer.") from exc
+    finally:
+        with _root_proc_lock:
+            _active_procs.discard(proc)
+    if proc.returncode != 0:
+        detail = (stderr or stdout or "").strip()
         raise ShareError(detail or "NetworkManager refused the change.")
-    return done.stdout
+    return stdout
 
 
 def split_nmcli(line):
@@ -935,6 +944,7 @@ _operation_lock = threading.Lock()
 _epoch_lock = threading.Lock()
 _operation_epoch = 0
 _root_proc = None
+_active_procs = set()
 _root_proc_lock = threading.Lock()
 
 
@@ -951,10 +961,7 @@ def bump_operation_epoch():
         return _operation_epoch
 
 
-def abort_root_prompt():
-    """Close an administrator prompt so Stop and Quit are not stuck behind it."""
-    with _root_proc_lock:
-        proc = _root_proc
+def _terminate_proc(proc):
     if proc is None or proc.poll() is not None:
         return
     try:
@@ -964,7 +971,7 @@ def abort_root_prompt():
             proc.terminate()
         except OSError:
             return
-    for _ in range(20):
+    for _ in range(10):
         if proc.poll() is not None:
             return
         time.sleep(0.05)
@@ -975,6 +982,15 @@ def abort_root_prompt():
             proc.kill()
         except OSError:
             return
+
+
+def abort_root_prompt():
+    """Close an administrator prompt and any in-flight command so Stop/Quit are never stuck."""
+    with _root_proc_lock:
+        proc = _root_proc
+        others = list(_active_procs)
+    for item in [proc, *others]:
+        _terminate_proc(item)
 
 
 def _pkexec(argv, timeout=180):
@@ -1156,6 +1172,24 @@ def ensure_dhcp6(iface, upstream="", dns_v6=(), prefix="", host_first=0x100, hos
         time.sleep(0.25)
     _write_dhcp6_error("IPv6 DHCP did not start listening.")
     raise ShareError("IPv6 DHCP did not start listening.")
+
+
+def stop_helpers():
+    """Stop DHCPv6, router services, and clear dnsmasq config in one root call."""
+    need = (
+        dhcp6_status().get("running")
+        or router_status().get("running")
+        or CLIENT_DNS_FILE.exists()
+    )
+    if not need:
+        return
+    binary = dhcp6_binary()
+    if binary is None:
+        return
+    try:
+        _pkexec([str(binary), "--stop-all"], timeout=25)
+    except ShareError:
+        return
 
 
 def stop_dhcp6():
@@ -1898,22 +1932,15 @@ class Backend:
     def stop(self):
         bump_operation_epoch()
         abort_root_prompt()
-        with _operation_lock:
+        acquired = _operation_lock.acquire(timeout=3)
+        try:
             self._stop_locked()
+        finally:
+            if acquired:
+                _operation_lock.release()
 
     def _stop_locked(self):
-        try:
-            stop_dhcp6()
-        except ShareError:
-            pass
-        try:
-            stop_router()
-        except ShareError:
-            pass
-        try:
-            apply_lan_dhcp([], [], "")
-        except ShareError:
-            pass
+        stop_helpers()
         state = load_state()
         if state and state.get("uuid"):
             self._stop_one(state)
@@ -1950,7 +1977,7 @@ class Backend:
                 args += [key, value if value is not None else ""]
             run(args)
             try:
-                run(["nmcli", "connection", "up", uuid], timeout=25)
+                run(["nmcli", "connection", "up", uuid], timeout=12)
             except ShareError:
                 # A WAN port often has no DHCP server once sharing is turned off.
                 # The profile is already saved as a normal automatic connection.

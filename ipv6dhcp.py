@@ -956,6 +956,10 @@ class Service:
         null = os.open(os.devnull, os.O_RDONLY)
         os.dup2(null, 0)
         os.close(null)
+        if not self.foreground:
+            null = os.open(os.devnull, os.O_RDONLY)
+            os.dup2(null, 0)
+            os.close(null)
         if not self.foreground and self.log:
             os.dup2(self.log.fileno(), 1)
             os.dup2(self.log.fileno(), 2)
@@ -1437,10 +1441,11 @@ class Router:
         self._lock()
         self._open_log()
         self._bind()
-        self._inhibit()
         if not self.foreground:
             self._detach()
         self._write_status()
+        self._inhibit()
+        self._update_status_stay_awake()
         signal.signal(signal.SIGTERM, self._on_signal)
         signal.signal(signal.SIGINT, self._on_signal)
         self._log("router services up")
@@ -1519,12 +1524,30 @@ class Router:
                 "sleep",
                 "infinity",
             ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
             start_new_session=True,
         )
         time.sleep(0.2)
         if self.inhibit.poll() is not None:
             self._log("stay awake did not start")
             self.stay_awake = False
+
+    def _update_status_stay_awake(self):
+        payload = {
+            "pid": os.getpid(),
+            "running": True,
+            "lan": self.lan,
+            "stay_awake": bool(self.stay_awake and self.inhibit and self.inhibit.poll() is None),
+            "ntp": self.ntp_ok,
+            "page": self.page_ok,
+        }
+        temporary = ROUTER_STATUS.with_suffix(".tmp")
+        temporary.write_text(json.dumps(payload) + "\n")
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, ROUTER_STATUS)
 
     def _detach(self):
         read_end, write_end = os.pipe()
@@ -1556,6 +1579,10 @@ class Router:
             os.write(self._ready, b"1")
             os.close(self._ready)
             self._ready = None
+        if not self.foreground:
+            null = os.open(os.devnull, os.O_RDONLY)
+            os.dup2(null, 0)
+            os.close(null)
         if not self.foreground and self.log:
             os.dup2(self.log.fileno(), 1)
             os.dup2(self.log.fileno(), 2)
@@ -1590,11 +1617,17 @@ class Router:
 
     def _shutdown(self):
         if self.inhibit and self.inhibit.poll() is None:
-            self.inhibit.terminate()
+            try:
+                os.killpg(self.inhibit.pid, signal.SIGTERM)
+            except OSError:
+                self.inhibit.terminate()
             try:
                 self.inhibit.wait(timeout=2)
             except subprocess.TimeoutExpired:
-                self.inhibit.kill()
+                try:
+                    os.killpg(self.inhibit.pid, signal.SIGKILL)
+                except OSError:
+                    self.inhibit.kill()
         for sock in (self.ntp, self.http):
             if sock is not None:
                 sock.close()
@@ -1650,6 +1683,7 @@ def main(argv):
     parser.add_argument("--lan-gateway", default="")
     parser.add_argument("--router", action="store_true")
     parser.add_argument("--router-stop", action="store_true")
+    parser.add_argument("--stop-all", action="store_true")
     parser.add_argument("--lan-address", default="")
     parser.add_argument("--stay-awake", action="store_true")
     args = parser.parse_args(argv)
@@ -1671,6 +1705,13 @@ def main(argv):
             write_lan_dhcp(args.client_dns_server, hosts, args.lan_gateway)
         except ValueError as exc:
             raise SystemExit(str(exc)) from exc
+        return 0
+    if args.stop_all:
+        if os.geteuid() != 0:
+            raise SystemExit("Stopping Connectite helpers needs root.")
+        stop_running()
+        stop_router_process()
+        CLIENT_DNS_FILE.unlink(missing_ok=True)
         return 0
     if args.router_stop:
         return stop_router_process()

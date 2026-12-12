@@ -62,7 +62,7 @@ APP_NAME = "Connectite for Linux"
 APP_DESCRIPTION = "Easy software router for Debian and Ubuntu"
 LAUNCHER_NAME = "Connectite"
 APP_AUTHOR = "Owen Brady"
-APP_VERSION = "1.3.10"
+APP_VERSION = "1.3.11"
 APP_DIR = Path(__file__).resolve().parent
 DESKTOP_NAME = "connectite.desktop"
 AUTOSTART_DIR = Path.home() / ".config" / "autostart"
@@ -494,6 +494,10 @@ class ShareWindow:
         about.set_tooltip_text("About")
         about.connect("clicked", self._on_about)
         header.pack_end(about)
+        self.quit_button = Gtk.Button(label="Quit")
+        self.quit_button.set_tooltip_text("Stop sharing and close Connectite")
+        self.quit_button.connect("clicked", self._quit)
+        header.pack_end(self.quit_button)
         self.help_button = Gtk.Button(label="Help")
         self.help_button.set_tooltip_text("How the WAN and the LAN work")
         self.help_button.connect("clicked", self._on_help)
@@ -1430,8 +1434,21 @@ class ShareWindow:
         self.window.deiconify()
         self.window.present()
 
+    def _tray_visible(self):
+        if self.tray is None:
+            return False
+        if hasattr(self.tray, "is_embedded"):
+            try:
+                return bool(self.tray.is_embedded())
+            except Exception:
+                return False
+        return True
+
     def _on_close(self, window, _event):
-        window.hide()
+        if (self._sharing or self._busy) and self._tray_visible():
+            window.hide()
+            return True
+        self._quit()
         return True
 
     def _on_window_state(self, window, event):
@@ -1633,8 +1650,12 @@ class ShareWindow:
         self._quitting = True
         self._job += 1
         self.button.set_sensitive(False)
+        if getattr(self, "quit_button", None) is not None:
+            self.quit_button.set_sensitive(False)
         self._sync_tray()
         self.header.set_subtitle("Stopping…")
+        if hasattr(self, "GLib"):
+            self.GLib.timeout_add_seconds(8, self._force_quit_timeout)
 
         def work():
             error = ""
@@ -1644,23 +1665,34 @@ class ShareWindow:
                 error = str(exc)
             except Exception as exc:
                 error = str(exc)
-            self.GLib.idle_add(self._quit_finished, error)
+            if hasattr(self, "GLib"):
+                self.GLib.idle_add(self._quit_finished, error)
+            else:
+                self._quit_finished(error)
 
         threading.Thread(target=work, daemon=True).start()
 
+    def _force_quit_timeout(self):
+        if self._quitting:
+            self._quit_finished("Timed out waiting for stop; closing.")
+        return False
+
     def _quit_finished(self, error):
         if error:
-            self._quitting = False
-            self._busy = False
-            self._mode = ""
-            self.button.set_sensitive(True)
-            self._sync_tray()
-            self._show_error(error)
-            self._refresh()
-            return False
+            print(error, file=sys.stderr)
         app = self.window.get_application()
         if app is not None:
+            if getattr(app, "_held", False):
+                app._held = False
+                try:
+                    app.release()
+                except Exception:
+                    pass
             app.quit()
+        try:
+            self.window.destroy()
+        except Exception:
+            pass
         return False
 
     def _share_is_up(self, job):
@@ -1986,6 +2018,7 @@ def main():
             if self.window is None:
                 self.window = ShareWindow(self).window
                 self.hold()
+                self._held = True
             else:
                 self.window.show()
                 self.window.deiconify()

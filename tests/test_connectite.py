@@ -71,6 +71,23 @@ class ConnectiteTests(unittest.TestCase):
         script = (ROOT / "install.sh").read_text(encoding="utf-8")
         self.assertNotIn("/usr/local/libexec/connectite-ipv6-dhcp", script)
 
+    def test_router_inhibit_closes_fds_and_quit_always_exits(self):
+        import inspect
+
+        inhibit_src = inspect.getsource(ipv6dhcp.Router._inhibit)
+        self.assertIn("stdin=subprocess.DEVNULL", inhibit_src)
+        self.assertIn("stdout=subprocess.DEVNULL", inhibit_src)
+        self.assertIn("stderr=subprocess.DEVNULL", inhibit_src)
+        self.assertIn("close_fds=True", inhibit_src)
+        serve_src = inspect.getsource(ipv6dhcp.Router.serve)
+        self.assertLess(serve_src.index("self._detach()"), serve_src.index("self._inhibit()"))
+
+        quit_src = inspect.getsource(connectite.ShareWindow._quit_finished)
+        self.assertIn("app.quit()", quit_src)
+        self.assertNotIn("self._quitting = False", quit_src)
+        self.assertIn("--stop-all", (ROOT / "ipv6dhcp.py").read_text(encoding="utf-8"))
+        self.assertIn("stop_helpers", inspect.getsource(backend.Backend._stop_locked))
+
 
 if __name__ == "__main__":
     unittest.main()
