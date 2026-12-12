@@ -87,4 +87,3 @@ Turn this on after you have started the share once. Connectite then starts that 
 What the installer provides
 
 A system install on LMDE, Debian, or Ubuntu installs python3, python3-gi, gir1.2-gtk-3.0, gir1.2-gdkpixbuf-2.0, network-manager, dnsmasq-base, wpasupplicant, wireless-regdb, iw, iproute2, and polkit. Those packages provide the window, DHCP, Wi-Fi encryption, and the network tools Connectite uses.
-
