@@ -65,6 +65,7 @@ jobs:
           DEB=$(ls connectite_*_all.deb | head -n 1)
           VERSION=${GITHUB_REF_NAME#v}
           gh release create "$GITHUB_REF_NAME" "$DEB" \
+            --repo "$GITHUB_REPOSITORY" \
             --title "Connectite $VERSION" \
             --notes "Install the package with:
 
