@@ -124,6 +124,9 @@ class ConnectiteTests(unittest.TestCase):
         rate = backend.Backend._live_rate((10.0, 1000, 500), 12.0, 251_000, 100_500)
         self.assertIn("1.0 Mbps", rate)
         self.assertIn("400.0 Kbps", rate)
+        src = (ROOT / "connectite.py").read_text(encoding="utf-8")
+        self.assertNotIn('LinkButton.new_with_label("",', src)
+        self.assertIn("except ImportError:", src)
 
 
 if __name__ == "__main__":

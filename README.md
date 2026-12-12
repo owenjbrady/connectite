@@ -4,10 +4,10 @@ Connectite turns a Debian-based computer into a straightforward, dual-stack soft
 
 ## Download
 
-Download [connectite_1.3.13_all.deb](https://github.com/owenjbrady/connectite/releases/download/v1.3.13/connectite_1.3.13_all.deb) and install it with `apt`:
+Download [connectite_1.3.14_all.deb](https://github.com/owenjbrady/connectite/releases/download/v1.3.14/connectite_1.3.14_all.deb) and install it with `apt`:
 
 ```bash
-sudo apt install ./connectite_1.3.13_all.deb
+sudo apt install ./connectite_1.3.14_all.deb
 ```
 
 `apt` pulls in all required system packages automatically. To uninstall later, run `sudo apt remove connectite`. You can also build the `.deb` from source or install directly via `./install.sh` (both covered below).
@@ -90,7 +90,7 @@ Installs Connectite into `~/.local` without installing system packages (exits wi
 ```bash
 chmod +x build-deb.sh
 ./build-deb.sh
-sudo apt install ./connectite_1.3.13_all.deb
+sudo apt install ./connectite_1.3.14_all.deb
 ```
 
 Remove a `.deb` install anytime with `sudo apt remove connectite`.

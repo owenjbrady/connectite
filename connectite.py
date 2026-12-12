@@ -23,7 +23,15 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-import qr
+_APP_ROOT = str(Path(__file__).resolve().parent)
+if _APP_ROOT not in sys.path:
+    sys.path.insert(0, _APP_ROOT)
+
+try:
+    import qr
+except ImportError:
+    qr = None
+
 from backend import (
     ADDRESS_PRESETS,
     BAND_24,
@@ -64,7 +72,7 @@ APP_NAME = "Connectite for Linux"
 APP_DESCRIPTION = "Easy software router for Debian and Ubuntu"
 LAUNCHER_NAME = "Connectite"
 APP_AUTHOR = "Owen Brady"
-APP_VERSION = "1.3.13"
+APP_VERSION = "1.3.14"
 APP_DIR = Path(__file__).resolve().parent
 DESKTOP_NAME = "connectite.desktop"
 AUTOSTART_DIR = Path.home() / ".config" / "autostart"
@@ -761,7 +769,7 @@ class ShareWindow:
         self.status_body.set_selectable(True)
         self.status_panel.pack_start(self.status_title, False, False, 0)
         self.status_panel.pack_start(self.status_body, False, False, 0)
-        self.page_link = self.Gtk.LinkButton.new_with_label("", "Open status page")
+        self.page_link = self.Gtk.LinkButton.new_with_label("http://connectite.lan:53902/", "Open status page")
         self.page_link.set_halign(self.Gtk.Align.START)
         self.page_link.set_no_show_all(True)
         self.page_link.hide()
@@ -1002,6 +1010,14 @@ class ShareWindow:
         channel.set_sensitive((not hold) and band.get_active_id() in {"bg", "a"})
 
     def _show_wifi_qr(self):
+        global qr
+        if qr is None:
+            try:
+                import qr as qr_mod
+                qr = qr_mod
+            except ImportError:
+                self._show_error("Wi-Fi QR support is unavailable. Run Update or reinstall Connectite.")
+                return
         ssid = self.ssid_entry.get_text().strip() or "Connectite"
         security = self.hotspot_security.get_active_id() or "wpa2"
         password = self.pass_entry.get_text()
@@ -2089,7 +2105,21 @@ def main():
 
         def do_activate(self):
             if self.window is None:
-                self.window = ShareWindow(self).window
+                try:
+                    self.window = ShareWindow(self).window
+                except Exception:
+                    import traceback
+
+                    trace = traceback.format_exc()
+                    try:
+                        log = SETTINGS_PATH.parent / "last-error.log"
+                        log.parent.mkdir(parents=True, exist_ok=True)
+                        log.write_text(trace)
+                    except OSError:
+                        pass
+                    print(trace, file=sys.stderr)
+                    self.quit()
+                    return
                 self.hold()
                 self._held = True
             else:
