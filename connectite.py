@@ -53,7 +53,7 @@ APP_NAME = "Connectite for Linux"
 APP_DESCRIPTION = "Easy software router for Debian and Ubuntu"
 LAUNCHER_NAME = "Connectite"
 APP_AUTHOR = "Owen Brady"
-APP_VERSION = "1.3.4"
+APP_VERSION = "1.3.5"
 APP_DIR = Path(__file__).resolve().parent
 DESKTOP_NAME = "connectite.desktop"
 AUTOSTART_DIR = Path.home() / ".config" / "autostart"
@@ -102,8 +102,9 @@ class ShareWindow:
         import gi
 
         gi.require_version("Gtk", "3.0")
-        from gi.repository import Gtk
+        from gi.repository import Gdk, Gtk
 
+        self.Gdk = Gdk
         self.Gtk = Gtk
         self.backend = Backend()
         self.settings = load_settings()
@@ -172,6 +173,7 @@ class ShareWindow:
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroller.set_propagate_natural_height(False)
         scroller.add(root)
+        self.scroller = scroller
         self.window.add(scroller)
 
         self.info = Gtk.InfoBar()
@@ -394,15 +396,10 @@ class ShareWindow:
             column.set_expand(index == 1)
             tree.append_column(column)
         tree.get_selection().connect("changed", self._on_client_selected)
-        scroll = Gtk.ScrolledWindow()
-        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        scroll.set_min_content_height(96)
-        scroll.set_propagate_natural_height(False)
-        scroll.add(tree)
         self.tree = tree
         self.empty_clients = self._hint("No devices yet. Plug the router into its WAN port.")
         client_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        client_box.pack_start(scroll, True, True, 0)
+        client_box.pack_start(tree, False, False, 0)
         client_box.pack_start(self.empty_clients, False, False, 0)
         self.pin_name = Gtk.Entry()
         self.pin_name.set_placeholder_text("Name, such as asus")
@@ -433,6 +430,7 @@ class ShareWindow:
         client_box.pack_start(self.pin_list, False, False, 0)
         self._refresh_pins()
         root.pack_start(client_box, True, True, 0)
+        self._pin_main_scroll(root)
 
         self.window.show_all()
         self.warn_label.hide()
@@ -497,6 +495,21 @@ class ShareWindow:
                 self.ipv6_end.get_text(),
             )
         )
+
+    def _pin_main_scroll(self, widget):
+        widget.add_events(
+            self.Gdk.EventMask.SCROLL_MASK | self.Gdk.EventMask.SMOOTH_SCROLL_MASK
+        )
+        widget.connect("scroll-event", self._scroll_main_only)
+        if isinstance(widget, self.Gtk.Container):
+            for child in widget.get_children():
+                self._pin_main_scroll(child)
+
+    def _scroll_main_only(self, _widget, event):
+        # A combo or the device list would otherwise take the wheel.
+        # Pass that same event to the window and consume it here.
+        self.scroller.emit("scroll-event", event.copy())
+        return True
 
     def _choice_combo(self, options, selected, default):
         combo = self.Gtk.ComboBoxText()
