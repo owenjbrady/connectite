@@ -20,6 +20,7 @@ jobs:
 
       - name: Install system packaging & lint tools
         run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*
           sudo apt-get update
           sudo apt-get install -y dpkg-dev shellcheck polkitd pkexec
           python -m pip install --upgrade pip ruff
