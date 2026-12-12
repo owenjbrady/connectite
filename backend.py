@@ -380,9 +380,80 @@ def android_phone_name(driver, vendor, manufacturer, product):
     return _phone_model(manufacturer, product) or "Android phone"
 
 
+def adapter_chipsets():
+    """Chipset names keyed by interface. The plain device list omits these fields."""
+    try:
+        text = run(
+            [
+                "nmcli",
+                "-t",
+                "-f",
+                "GENERAL.DEVICE,GENERAL.DRIVER,GENERAL.VENDOR,GENERAL.PRODUCT",
+                "device",
+                "show",
+            ]
+        )
+    except ShareError:
+        return {}
+    found = {}
+    for block in _device_blocks(text):
+        iface = block.get("GENERAL.DEVICE", "")
+        if not iface:
+            continue
+        found[iface] = chipset_name(
+            block.get("GENERAL.VENDOR", ""),
+            block.get("GENERAL.PRODUCT", ""),
+            block.get("GENERAL.DRIVER", ""),
+        )
+    return found
+
+
 def android_tether(iface, sysfs=None):
     driver, vendor, manufacturer, product = usb_identity(iface, sysfs)
     return android_phone_name(driver, vendor, manufacturer, product)
+
+
+_VENDOR_NOISE = re.compile(
+    r"\b(corporation|corp|incorporated|inc|limited|ltd|company|co|semiconductor|"
+    r"electronics|communications|technologies|technology|group)\b\.?",
+    re.I,
+)
+_PRODUCT_TAILS = (
+    " PCI Express Gigabit Ethernet Controller",
+    " Gigabit Ethernet Controller",
+    " Ethernet Controller",
+    " Network Connection",
+    " Network Adapter",
+    " Family Controller",
+)
+
+
+def chipset_name(vendor, product, driver=""):
+    """Short chipset name for an adapter, such as Intel Dual Band Wireless-AC 7265."""
+    text = product or ""
+    text = re.sub(r"\[[^\]]*\]", " ", text)
+    match = re.search(r"\(([^)]+)\)", text)
+    if match:
+        inner = " ".join(match.group(1).split())
+        outer = " ".join(re.sub(r"\([^)]*\)", " ", text).split())
+        text = inner if inner and (len(inner) >= len(outer) or any(ch.isdigit() for ch in inner)) else outer
+    else:
+        text = " ".join(text.split())
+    for tail in _PRODUCT_TAILS:
+        if text.endswith(tail) and len(text) > len(tail):
+            text = text[: -len(tail)].strip()
+            break
+    text = text.strip(" -")
+    short_vendor = " ".join(_VENDOR_NOISE.sub(" ", vendor or "").replace(",", " ").split())
+    if text and short_vendor and short_vendor.lower() not in text.lower():
+        text = f"{short_vendor} {text}"
+    if text:
+        return text
+    if short_vendor:
+        return short_vendor
+    if driver and driver not in {"", "unknown"}:
+        return driver
+    return ""
 
 
 def wan_iface(source):
@@ -1384,6 +1455,7 @@ class Backend:
 
     def snapshot(self):
         devices_text = run(["nmcli", "-t", "device", "show"])
+        chipsets = adapter_chipsets()
         devices = []
         for block in _device_blocks(devices_text):
             kind = block.get("GENERAL.TYPE", "")
@@ -1416,6 +1488,7 @@ class Backend:
                     "freq": "",
                     "phone": bool(phone),
                     "phone_name": "" if phone in {"", "Android phone"} else phone,
+                    "chipset": chipsets.get(iface, ""),
                 }
             )
             if kind == "wifi" and connected:
@@ -2448,6 +2521,25 @@ def _self_test():
     assert android_phone_name("cdc_ncm", "1234", "Acme", "Dock") == ""
     assert android_phone_name("e1000e", "", "", "") == ""
     assert android_tether("not-a-real-iface") == ""
+    assert (
+        chipset_name(
+            "Intel Corporation",
+            "Wireless 7265 (Dual Band Wireless-AC 7265 [Stone Peak 2 AC])",
+            "iwlwifi",
+        )
+        == "Intel Dual Band Wireless-AC 7265"
+    )
+    assert (
+        chipset_name(
+            "Realtek Semiconductor Co., Ltd.",
+            "RTL8111/8168/8411 PCI Express Gigabit Ethernet Controller",
+            "r8169",
+        )
+        == "Realtek RTL8111/8168/8411"
+    )
+    assert chipset_name("ASIX Electronics Corp.", "AX88179", "ax88179_178a") == "ASIX AX88179"
+    assert chipset_name("", "", "unknown") == ""
+    assert chipset_name("", "", "iwlwifi") == "iwlwifi"
     phone_root = Path(tempfile.mkdtemp(prefix="connectite-phone-"))
     try:
         iface_dir = phone_root / "class" / "net" / "usb0"
