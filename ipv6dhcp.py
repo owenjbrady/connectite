@@ -10,8 +10,8 @@ It also writes the DHCP options NetworkManager's dnsmasq reads: DNS, pinned
 addresses, and names such as connectite.lan.
 
 The same program serves the status page on port 80, bound to the LAN
-address. Stay-awake is held here, so closing the window does not drop it.
-It has to run as root.
+address, and holds stay-awake so closing the window leaves the router
+running. It has to run as root.
 """
 
 from __future__ import annotations
