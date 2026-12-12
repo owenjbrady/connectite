@@ -162,3 +162,4 @@ For a user install, run `./uninstall.sh --user`. Taking the app off doesn't stop
 
 **The frequency is blank.** Install `iw`. Connectite looks for it on `PATH` and in `/usr/sbin`.
 
+
