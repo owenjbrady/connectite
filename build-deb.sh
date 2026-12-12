@@ -5,7 +5,7 @@
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
-VERSION=1.3.7
+VERSION=1.3.8
 PKG=connectite
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
