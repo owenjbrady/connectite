@@ -62,7 +62,7 @@ APP_NAME = "Connectite for Linux"
 APP_DESCRIPTION = "Easy software router for Debian and Ubuntu"
 LAUNCHER_NAME = "Connectite"
 APP_AUTHOR = "Owen Brady"
-APP_VERSION = "1.3.7"
+APP_VERSION = "1.3.8"
 APP_DIR = Path(__file__).resolve().parent
 DESKTOP_NAME = "connectite.desktop"
 AUTOSTART_DIR = Path.home() / ".config" / "autostart"
@@ -424,6 +424,11 @@ class ShareWindow:
         self.backend = Backend()
         self.settings = load_settings()
         self._busy = False
+        self._quitting = False
+        self._mode = ""
+        self._job = 0
+        self._helper_job = 0
+        self._helpers_pending = False
         self._refreshing = False
         self._sharing = False
         self._dhcp6_attempted = False
@@ -581,12 +586,14 @@ class ShareWindow:
         self.ipv4_check = Gtk.CheckButton.new_with_label("IPv4 and DHCP")
         self.ipv4_check.set_active(bool(self.settings.get("ipv4", True)))
         self.ipv4_check.set_tooltip_text("Give devices an address and share the internet connection.")
+        self.ipv4_check.connect("toggled", self._update_network)
         self.ipv6_check = Gtk.CheckButton.new_with_label("IPv6 and DHCP")
         self.ipv6_check.set_active(bool(self.settings.get("ipv6", True)))
         self.ipv6_check.set_tooltip_text(
             "Announce an IPv6 prefix, give devices an address with DHCP, "
             "and give a router a prefix for its own network."
         )
+        self.ipv6_check.connect("toggled", self._update_network)
         options.pack_start(self.ipv4_check, False, False, 0)
         options.pack_start(self.ipv6_check, False, False, 0)
         root.pack_start(self._section("Sharing", options), False, False, 0)
@@ -628,9 +635,11 @@ class ShareWindow:
         expander.set_expanded(True)
         network_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         network_box.set_margin_top(6)
-        network_box.pack_start(self._section("IPv4 range", self.address_choice), False, False, 0)
+        self.ipv4_range_row = self._section("IPv4 range", self.address_choice)
+        self.ipv4_pool_row = self._section("IPv4 DHCP pool", self.pool_choice)
+        network_box.pack_start(self.ipv4_range_row, False, False, 0)
         network_box.pack_start(self.address_row, False, False, 0)
-        network_box.pack_start(self._section("IPv4 DHCP pool", self.pool_choice), False, False, 0)
+        network_box.pack_start(self.ipv4_pool_row, False, False, 0)
         network_box.pack_start(self.pool_custom_row, False, False, 0)
         saved_v6 = self.settings.get("ipv6_prefix") or "auto"
         v6_ids = {item_id for item_id, _label in IPV6_PRESETS}
@@ -657,11 +666,14 @@ class ShareWindow:
         ipv6_pool_row.pack_start(self.ipv6_start, True, True, 0)
         ipv6_pool_row.pack_start(self.ipv6_end, True, True, 0)
         self.ipv6_pool_row = self._section("IPv6 DHCP addresses", ipv6_pool_row)
-        network_box.pack_start(self._section("IPv6 range", self.ipv6_choice), False, False, 0)
+        self.ipv6_range_row = self._section("IPv6 range", self.ipv6_choice)
+        self.ipv6_pool_section = self._section("IPv6 DHCP pool", self.ipv6_pool)
+        self.dns_section = self._section("DNS", self.dns_choice)
+        network_box.pack_start(self.ipv6_range_row, False, False, 0)
         network_box.pack_start(self.ipv6_row, False, False, 0)
-        network_box.pack_start(self._section("IPv6 DHCP pool", self.ipv6_pool), False, False, 0)
+        network_box.pack_start(self.ipv6_pool_section, False, False, 0)
         network_box.pack_start(self.ipv6_pool_row, False, False, 0)
-        network_box.pack_start(self._section("DNS", self.dns_choice), False, False, 0)
+        network_box.pack_start(self.dns_section, False, False, 0)
         network_box.pack_start(self.dns_row, False, False, 0)
         network_box.pack_start(self.network_hint, False, False, 0)
         network_box.pack_start(
@@ -798,6 +810,25 @@ class ShareWindow:
         self.dns_row.set_visible(custom_dns)
         self.ipv6_row.set_visible(custom_v6)
         self.ipv6_pool_row.set_visible(custom_v6_pool)
+        ipv4_on = self.ipv4_check.get_active()
+        ipv6_on = self.ipv6_check.get_active()
+        for widget in (
+            self.ipv4_range_row,
+            self.address_row,
+            self.ipv4_pool_row,
+            self.pool_custom_row,
+        ):
+            widget.set_sensitive(ipv4_on)
+        for widget in (
+            self.ipv6_range_row,
+            self.ipv6_row,
+            self.ipv6_pool_section,
+            self.ipv6_pool_row,
+        ):
+            widget.set_sensitive(ipv6_on)
+        dns_on = ipv4_on or ipv6_on
+        self.dns_section.set_sensitive(dns_on)
+        self.dns_row.set_sensitive(dns_on)
         self.network_hint.set_text(
             network_preview(
                 self._chosen_address(),
@@ -814,6 +845,8 @@ class ShareWindow:
                 self.ipv6_pool.get_active_id() or "standard",
                 self.ipv6_start.get_text(),
                 self.ipv6_end.get_text(),
+                ipv4_on=ipv4_on,
+                ipv6_on=ipv6_on,
             )
         )
 
@@ -1053,7 +1086,8 @@ class ShareWindow:
         self._set_locked(bool(sharing))
         if sharing:
             self._show_sharing(sharing, snap["clients"])
-            self._maybe_dhcp6(sharing, snap.get("default_iface") or "")
+            if not self._helpers_pending:
+                self._maybe_dhcp6(sharing, snap.get("default_iface") or "")
         else:
             self._show_idle()
         self._sync_mode()
@@ -1091,7 +1125,10 @@ class ShareWindow:
         ):
             widget.set_sensitive(not hold)
         self._finish_channel(self.hotspot_channel, self.hotspot_band, hold)
-        self.button.set_sensitive(not self._busy)
+        if self._quitting or self._mode == "stop":
+            self.button.set_sensitive(False)
+        else:
+            self.button.set_sensitive((not self._busy) or self._sharing)
         self._sync_tray()
         style = self.button.get_style_context()
         if locked:
@@ -1387,15 +1424,20 @@ class ShareWindow:
 
     def _sync_tray(self):
         if self.update_button is not None:
-            self.update_button.set_sensitive(not self._busy)
+            self.update_button.set_sensitive(not self._busy and not self._quitting)
         if self.tray is None or self.tray_start is None:
             return
-        self.tray_start.set_sensitive(not self._sharing and not self._busy)
-        self.tray_stop.set_sensitive(self._sharing and not self._busy)
+        if self._quitting:
+            self.tray_start.set_sensitive(False)
+            self.tray_stop.set_sensitive(False)
+        else:
+            self.tray_start.set_sensitive(not self._sharing and not self._busy)
+            self.tray_stop.set_sensitive(self._sharing and self._mode != "stop")
         if self.tray_update is not None:
-            self.tray_update.set_sensitive(not self._busy)
+            self.tray_update.set_sensitive(not self._busy and not self._quitting)
         if self.tray_quit is not None:
-            self.tray_quit.set_sensitive(not self._busy)
+            # Quit always tears the share down and closes Connectite.
+            self.tray_quit.set_sensitive(True)
         if self._sharing:
             text = "Connectite — Sharing"
         else:
@@ -1410,12 +1452,12 @@ class ShareWindow:
         self.tray_menu.popup(None, None, icon.position_menu, icon, button, time)
 
     def _tray_start_share(self, *_args):
-        if self._busy or self._sharing:
+        if self._quitting or self._busy or self._sharing:
             return
         self._on_button(None)
 
     def _tray_stop_share(self, *_args):
-        if self._busy or not self._sharing:
+        if self._quitting or self._mode == "stop" or not self._sharing:
             return
         self._on_button(None)
 
@@ -1428,7 +1470,7 @@ class ShareWindow:
         self._on_about()
 
     def _on_update(self, *_args):
-        if self._busy:
+        if self._busy or self._quitting:
             return
         mode = install_mode()
         if mode == "source":
@@ -1456,6 +1498,8 @@ class ShareWindow:
         threading.Thread(target=work, daemon=True).start()
 
     def _update_checked(self, error, version, url, mode):
+        if self._quitting:
+            return False
         if error:
             self._update_idle_done()
             self._show_error(error)
@@ -1488,6 +1532,8 @@ class ShareWindow:
         return False
 
     def _update_installed(self, error):
+        if self._quitting:
+            return False
         if error:
             self._update_idle_done()
             self._show_error(error)
@@ -1502,9 +1548,10 @@ class ShareWindow:
         self._refresh()
 
     def _quit(self, *_args):
-        if self._busy:
+        if self._quitting:
             return
-        self._busy = True
+        self._quitting = True
+        self._job += 1
         self.button.set_sensitive(False)
         self._sync_tray()
         self.header.set_subtitle("Stopping…")
@@ -1523,19 +1570,36 @@ class ShareWindow:
 
     def _quit_finished(self, error):
         if error:
+            self._quitting = False
             self._busy = False
+            self._mode = ""
             self.button.set_sensitive(True)
             self._sync_tray()
             self._show_error(error)
+            self._refresh()
             return False
         app = self.window.get_application()
         if app is not None:
             app.quit()
         return False
 
+    def _share_is_up(self, job):
+        if self._quitting or job != self._job or self._mode == "stop":
+            return False
+        self._sharing = True
+        self._busy = False
+        self._mode = ""
+        self._set_locked(True)
+        self._refresh()
+        return False
+
     def _on_button(self, _button):
+        if self._quitting or self._mode == "stop":
+            return
         if self._sharing:
-            self._run("Stopping…", self.backend.stop)
+            self._run("Stopping…", self.backend.stop, "stop")
+            return
+        if self._busy:
             return
         target = self._selected(self.target_combo, self._target_ids)
         source = self._selected(self.source_combo, self._source_ids)
@@ -1552,7 +1616,8 @@ class ShareWindow:
         self.settings = settings
         mode, _, iface = target.partition(":")
 
-        def work():
+        def work(job):
+            notify = lambda: self.GLib.idle_add(self._share_is_up, job)
             if mode == "wifi":
                 self.backend.start_hotspot(
                     iface,
@@ -1578,6 +1643,7 @@ class ShareWindow:
                     ipv6_end=settings["ipv6_end"],
                     reservations=settings["reservations"],
                     stay_awake=settings["stay_awake"],
+                    on_up=notify,
                 )
             else:
                 self.backend.start_wired(
@@ -1598,9 +1664,10 @@ class ShareWindow:
                     ipv6_end=settings["ipv6_end"],
                     reservations=settings["reservations"],
                     stay_awake=settings["stay_awake"],
+                    on_up=notify,
                 )
 
-        self._run("Starting…", work)
+        self._run("Starting…", work, "start")
 
     def _confirm(self, title, text, ok_label):
         self._present()
@@ -1617,8 +1684,14 @@ class ShareWindow:
         dialog.destroy()
         return response == self.Gtk.ResponseType.OK
 
-    def _run(self, message, func):
+    def _run(self, message, func, mode):
+        self._job += 1
+        job = self._job
         self._busy = True
+        self._mode = mode
+        if mode == "start":
+            self._helpers_pending = True
+            self._helper_job = job
         self.button.set_sensitive(False)
         self._sync_tray()
         self.header.set_subtitle(message)
@@ -1627,17 +1700,22 @@ class ShareWindow:
         def work():
             error = ""
             try:
-                func()
+                func(job) if mode == "start" else func()
             except ShareError as exc:
                 error = str(exc)
             except Exception as exc:  # surface unexpected failures in the window
                 error = str(exc)
-            self.GLib.idle_add(self._finished, error)
+            self.GLib.idle_add(self._finished, error, job)
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _finished(self, error):
+    def _finished(self, error, job):
+        if job == self._helper_job:
+            self._helpers_pending = False
+        if self._quitting or job != self._job:
+            return False
         self._busy = False
+        self._mode = ""
         self.button.set_sensitive(True)
         if error:
             self._show_error(error)
