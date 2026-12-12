@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install system packaging & lint tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dpkg-dev shellcheck
+          python -m pip install --upgrade pip ruff
+
+      - name: Lint Python and shell scripts
+        run: |
+          ruff check --select E9,F63,F7,F82 .
+          shellcheck -S error install.sh uninstall.sh build-deb.sh
+
+      - name: Run unit tests
+        run: |
+          python3 -m unittest discover -s tests -v
+          python3 connectite.py --test
+
+      - name: Build .deb package
+        run: |
+          chmod +x build-deb.sh
+          ./build-deb.sh
+          dpkg-deb --info connectite_*_all.deb
+          dpkg-deb --contents connectite_*_all.deb
+
+      - name: Upload .deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: connectite-deb
+          path: connectite_*_all.deb
+
+  release:
+    needs: test-and-package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: connectite-deb
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          DEB=$(ls connectite_*_all.deb | head -n 1)
+          VERSION=${GITHUB_REF_NAME#v}
+          gh release create "$GITHUB_REF_NAME" "$DEB" \
+            --title "Connectite $VERSION" \
+            --notes "Install the package with:
+
+              sudo apt install ./$DEB"
