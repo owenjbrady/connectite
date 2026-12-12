@@ -14,9 +14,11 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -604,22 +606,44 @@ def network_preview(
     ipv6_pool="standard",
     ipv6_start="",
     ipv6_end="",
+    ipv4_on=True,
+    ipv6_on=True,
 ):
+    """One line for the ranges that are actually switched on."""
+    if not ipv4_on and not ipv6_on:
+        return ""
+    parts = []
+    if ipv4_on:
+        try:
+            address = parse_share_address(address)
+            start, end = dhcp_bounds(address, pool, start_text, end_text)
+        except ShareError as exc:
+            return str(exc)
+        parts.append(f"IPv4 gateway {address}. DHCP {start} – {end}.")
     try:
-        address = parse_share_address(address)
-        start, end = dhcp_bounds(address, pool, start_text, end_text)
         v4, v6 = dns_servers(dns_mode, dns_custom)
+    except ShareError as exc:
+        return str(exc)
+    shown = []
+    if ipv4_on:
+        shown.extend(v4)
+    if ipv6_on:
+        shown.extend(v6)
+    dns = "This computer" if not shown else ", ".join(shown)
+    parts.append(f"DNS {dns}.")
+    if not ipv6_on:
+        return " ".join(parts)
+    try:
         prefix = ipv6_choice(ipv6_mode, ipv6_custom)
         first, last = ipv6_pool_bounds(prefix, ipv6_pool, ipv6_start, ipv6_end)
     except ShareError as exc:
         return str(exc)
-    dns = "This computer" if not v4 and not v6 else ", ".join([*v4, *v6])
     if prefix:
         gateway = ipaddress.ip_interface(prefix).ip
         ipv6 = f"IPv6 gateway {gateway}. DHCP {format_ipv6_hosts(prefix, first, last)}."
     else:
         ipv6 = f"IPv6 prefix from the internet connection. DHCP {format_ipv6_hosts('', first, last)}."
-    return f"IPv4 gateway {address}. DHCP {start} – {end}. DNS {dns}.\n{ipv6}"
+    return f"{' '.join(parts)}\n{ipv6}"
 
 
 def networks_from_routes(route_text):
@@ -836,25 +860,82 @@ def _write_dhcp6_error(message):
         DHCP6_ERROR.unlink(missing_ok=True)
 
 
+_operation_lock = threading.Lock()
+_epoch_lock = threading.Lock()
+_operation_epoch = 0
+_root_proc = None
+_root_proc_lock = threading.Lock()
+
+
+def operation_epoch():
+    with _epoch_lock:
+        return _operation_epoch
+
+
+def bump_operation_epoch():
+    """Invalidate a start that is still finishing so Stop or Quit can take over."""
+    global _operation_epoch
+    with _epoch_lock:
+        _operation_epoch += 1
+        return _operation_epoch
+
+
+def abort_root_prompt():
+    """Close an administrator prompt so Stop and Quit are not stuck behind it."""
+    with _root_proc_lock:
+        proc = _root_proc
+    if proc is None or proc.poll() is not None:
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except OSError:
+        try:
+            proc.terminate()
+        except OSError:
+            return
+    for _ in range(20):
+        if proc.poll() is not None:
+            return
+        time.sleep(0.05)
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:
+        try:
+            proc.kill()
+        except OSError:
+            return
+
+
 def _pkexec(argv, timeout=180):
     if os.geteuid() == 0:
         run(argv, timeout=timeout)
         return
+    proc = subprocess.Popen(
+        ["pkexec", *argv],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    global _root_proc
+    with _root_proc_lock:
+        _root_proc = proc
     try:
-        done = subprocess.run(
-            ["pkexec", *argv],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise ShareError("IPv6 DHCP waited for an administrator password, then gave up.") from exc
-    if done.returncode != 0:
-        detail = (done.stderr or done.stdout or "").strip()
+        try:
+            stdout, stderr = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            abort_root_prompt()
+            proc.communicate()
+            raise ShareError("IPv6 DHCP waited for an administrator password, then gave up.") from exc
+    finally:
+        with _root_proc_lock:
+            if _root_proc is proc:
+                _root_proc = None
+    if proc.returncode != 0:
+        detail = (stderr or stdout or "").strip()
         lowered = detail.lower()
         if (
-            done.returncode in {126, 127}
+            proc.returncode in {126, 127}
             or "dismissed" in lowered
             or "not authorized" in lowered
             or "authorization" in lowered
@@ -1487,7 +1568,9 @@ class Backend:
         ipv6_end="",
         reservations=None,
         stay_awake=True,
+        on_up=None,
     ):
+        epoch = operation_epoch()
         ipv6_mode = effective_ipv6_mode(ipv6_mode, source)
         source = wan_iface(source)
         self._check_choice(target, source, enable_ipv4, enable_ipv6)
@@ -1521,21 +1604,33 @@ class Backend:
             clash = address_overlaps(v6_prefix, _link_routes())
             if clash:
                 raise ShareError(f"{v6_prefix} overlaps {clash}, which is already used on this computer.")
-        apply_lan_dhcp(v4_dns if enable_ipv4 else [], clean, gateway)
-        source_restore = self._prefer_source(source, target)
-        uuid, created, previous = self._prepare_ethernet(target, enable_ipv4, enable_ipv6, address, ip_args)
-        run(["nmcli", "connection", "up", uuid])
-        save_state(
-            {
-                "kind": "wired",
-                "uuid": uuid,
-                "created": created,
-                "restore": previous,
-                "source_restore": source_restore,
-            }
-        )
-        self._sync_dhcp6(target, source, enable_ipv6, v6_dns, v6_prefix, host_first, host_last)
-        self._sync_router(gateway, stay_awake)
+        with _operation_lock:
+            if operation_epoch() != epoch:
+                return
+            apply_lan_dhcp(v4_dns if enable_ipv4 else [], clean, gateway)
+            source_restore = self._prefer_source(source, target)
+            uuid, created, previous = self._prepare_ethernet(target, enable_ipv4, enable_ipv6, address, ip_args)
+            run(["nmcli", "connection", "up", uuid])
+            save_state(
+                {
+                    "kind": "wired",
+                    "uuid": uuid,
+                    "created": created,
+                    "restore": previous,
+                    "source_restore": source_restore,
+                }
+            )
+        if operation_epoch() != epoch:
+            return
+        if on_up is not None:
+            on_up()
+        with _operation_lock:
+            if operation_epoch() != epoch:
+                return
+            self._sync_dhcp6(target, source, enable_ipv6, v6_dns, v6_prefix, host_first, host_last)
+            if operation_epoch() != epoch:
+                return
+            self._sync_router(gateway, stay_awake)
 
     def start_hotspot(
         self,
@@ -1562,7 +1657,9 @@ class Backend:
         ipv6_end="",
         reservations=None,
         stay_awake=True,
+        on_up=None,
     ):
+        epoch = operation_epoch()
         ipv6_mode = effective_ipv6_mode(ipv6_mode, source)
         source = wan_iface(source)
         self._check_choice(target, source, enable_ipv4, enable_ipv6, allow_same_radio)
@@ -1604,45 +1701,57 @@ class Backend:
             clash = address_overlaps(v6_prefix, _link_routes())
             if clash:
                 raise ShareError(f"{v6_prefix} overlaps {clash}, which is already used on this computer.")
-        apply_lan_dhcp(v4_dns if enable_ipv4 else [], clean, gateway)
-        source_restore = self._prefer_source(source, target)
-        uuid = ""
-        try:
-            uuid = self._add_hotspot(
-                target,
-                ssid,
-                enable_ipv4,
-                enable_ipv6,
-                address if enable_ipv4 else "",
-                radio,
-                secret,
-                ip_args,
-            )
-            run(["nmcli", "connection", "up", uuid], timeout=60)
-        except Exception:
-            if uuid:
-                subprocess.run(
-                    ["nmcli", "connection", "delete", uuid],
-                    check=False,
-                    capture_output=True,
+        with _operation_lock:
+            if operation_epoch() != epoch:
+                return
+            apply_lan_dhcp(v4_dns if enable_ipv4 else [], clean, gateway)
+            source_restore = self._prefer_source(source, target)
+            uuid = ""
+            try:
+                uuid = self._add_hotspot(
+                    target,
+                    ssid,
+                    enable_ipv4,
+                    enable_ipv6,
+                    address if enable_ipv4 else "",
+                    radio,
+                    secret,
+                    ip_args,
                 )
-            if source_restore:
-                try:
-                    self._restore_source(source_restore)
-                except ShareError:
-                    pass
-            raise
-        save_state(
-            {
-                "kind": "hotspot",
-                "uuid": uuid,
-                "created": True,
-                "restore": None,
-                "source_restore": source_restore,
-            }
-        )
-        self._sync_dhcp6(target, source, enable_ipv6, v6_dns, v6_prefix, host_first, host_last)
-        self._sync_router(gateway, stay_awake)
+                run(["nmcli", "connection", "up", uuid], timeout=60)
+            except Exception:
+                if uuid:
+                    subprocess.run(
+                        ["nmcli", "connection", "delete", uuid],
+                        check=False,
+                        capture_output=True,
+                    )
+                if source_restore:
+                    try:
+                        self._restore_source(source_restore)
+                    except ShareError:
+                        pass
+                raise
+            save_state(
+                {
+                    "kind": "hotspot",
+                    "uuid": uuid,
+                    "created": True,
+                    "restore": None,
+                    "source_restore": source_restore,
+                }
+            )
+        if operation_epoch() != epoch:
+            return
+        if on_up is not None:
+            on_up()
+        with _operation_lock:
+            if operation_epoch() != epoch:
+                return
+            self._sync_dhcp6(target, source, enable_ipv6, v6_dns, v6_prefix, host_first, host_last)
+            if operation_epoch() != epoch:
+                return
+            self._sync_router(gateway, stay_awake)
 
     def connect_wifi(self, iface, ssid, password, security="wpa2", band="auto", channel="0"):
         iface = (iface or "").strip()
@@ -1714,6 +1823,12 @@ class Backend:
             _write_router_error(str(exc))
 
     def stop(self):
+        bump_operation_epoch()
+        abort_root_prompt()
+        with _operation_lock:
+            self._stop_locked()
+
+    def _stop_locked(self):
         try:
             stop_dhcp6()
         except ShareError:
@@ -2195,6 +2310,17 @@ def _self_test():
         raise SystemExit("a host name was accepted as DNS")
     preview = network_preview("192.168.137.1/24", "standard", "", "", "google", "")
     assert "192.168.137.1/24" in preview and "8.8.8.8" in preview
+    assert "IPv6 prefix from the internet connection" in preview
+    v6_only = network_preview(
+        "not-an-address", "standard", "", "", "google", "", ipv4_on=False, ipv6_on=True
+    )
+    assert "IPv4" not in v6_only and "8.8.8.8" not in v6_only and "2001:4860:4860::8888" in v6_only
+    v4_only = network_preview(
+        "10.42.0.1/24", "standard", "", "", "google", "", ipv4_on=True, ipv6_on=False
+    )
+    assert v4_only.startswith("IPv4 gateway 10.42.0.1/24.") and "IPv6" not in v4_only
+    assert "8.8.8.8" in v4_only and "2001:" not in v4_only
+    assert network_preview("10.42.0.1/24", ipv4_on=False, ipv6_on=False) == ""
     assert parse_ipv6_prefix("fd42:4242:4242::/64") == "fd42:4242:4242::1/64"
     assert ipv6_choice("auto") == ""
     assert ipv6_pool_bounds("", "standard") == (0x100, 0x1FF)
@@ -2358,6 +2484,19 @@ def _self_test():
     assert _band_name("2412") == "2.4 GHz"
     assert _band_name("6115") == "6 GHz"
     assert _band_name("") == ""
+    before = operation_epoch()
+    bump_operation_epoch()
+    assert operation_epoch() == before + 1
+    sleeper = subprocess.Popen(["sleep", "30"], start_new_session=True)
+    global _root_proc
+    with _root_proc_lock:
+        _root_proc = sleeper
+    abort_root_prompt()
+    sleeper.wait(timeout=3)
+    assert sleeper.poll() is not None
+    with _root_proc_lock:
+        if _root_proc is sleeper:
+            _root_proc = None
     import ipv6dhcp
 
     ipv6dhcp.self_test()
