@@ -1,5 +1,6 @@
 #!/bin/sh
 # Builds the Connectite .deb for LMDE, Debian, and Ubuntu.
+# The package installs the window, the root helper, and the menu entry.
 # By Owen Brady
 set -eu
 
