@@ -53,7 +53,7 @@ APP_NAME = "Connectite for Linux"
 APP_DESCRIPTION = "Easy software router for Debian and Ubuntu"
 LAUNCHER_NAME = "Connectite"
 APP_AUTHOR = "Owen Brady"
-APP_VERSION = "1.3.2"
+APP_VERSION = "1.3.3"
 APP_DIR = Path(__file__).resolve().parent
 DESKTOP_NAME = "connectite.desktop"
 AUTOSTART_DIR = Path.home() / ".config" / "autostart"
@@ -540,12 +540,6 @@ class ShareWindow:
         dialog = self.Gtk.AboutDialog(transient_for=self.window, modal=True)
         dialog.set_program_name(APP_NAME)
         dialog.set_version(APP_VERSION)
-        dialog.set_comments(
-            "An easy software router for Debian and Ubuntu, including LMDE. "
-            "The WAN is the connection this computer already has. "
-            "The LAN is the network it creates for other devices, "
-            "on any Ethernet adapter or as a Wi-Fi broadcast."
-        )
         dialog.set_copyright("By Owen Brady")
         dialog.set_authors([APP_AUTHOR])
         icon = APP_DIR / "connectite.svg"
