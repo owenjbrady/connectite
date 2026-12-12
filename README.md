@@ -20,7 +20,7 @@ An Android phone works as the WAN too. Plug it in and turn USB tethering on. Con
 
 The **LAN** is the network Connectite sets up for those devices. Use any Ethernet adapter, or have this computer broadcast Wi-Fi. This computer is the gateway. It hands out addresses, names like connectite.lan, and a status page, and it sends their internet traffic out the WAN.
 
-If you are feeding another router, plug the LAN adapter into that router's WAN port. Use two different adapters. The WAN adapter stays on the network it is already on. The LAN adapter becomes the new network. The computer stays awake the whole time it is routing, even with the lid closed.
+If you are feeding another router, plug the LAN adapter into that router's WAN port. Use two different adapters. The WAN adapter stays on the network it is already on. The LAN adapter becomes the new network. The computer stays awake the whole time it is routing, and if it's a laptop, even with the lid closed.
 
 If you pick no internet, you still get the local network. Devices can reach this computer and each other. They just don't get out to the internet.
 
