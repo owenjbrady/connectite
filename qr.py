@@ -308,3 +308,4 @@ def encode_matrix(text: str) -> list[list[bool]]:
             best_score = score
     assert best is not None
     return best
+
