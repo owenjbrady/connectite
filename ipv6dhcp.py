@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serves IPv6 DHCP, the status page, the clock, and stay-awake.
+"""Serves IPv6 DHCP, the status page, and stay-awake.
 
 NetworkManager announces an IPv6 prefix and serves IPv4 DHCP. It does not
 answer DHCPv6. This program assigns addresses on the LAN prefix and
@@ -1487,7 +1487,7 @@ class Router:
             self.ntp = ntp
             self.ntp_ok = True
         except OSError as exc:
-            self._log(f"clock did not bind: {exc}")
+            self._log(f"UDP 123 did not bind: {exc}")
         try:
             http = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             http.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
