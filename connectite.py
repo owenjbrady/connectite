@@ -53,7 +53,7 @@ APP_NAME = "Connectite for Linux"
 APP_DESCRIPTION = "Easy software router for Debian and Ubuntu"
 LAUNCHER_NAME = "Connectite"
 APP_AUTHOR = "Owen Brady"
-APP_VERSION = "1.3.3"
+APP_VERSION = "1.3.4"
 APP_DIR = Path(__file__).resolve().parent
 DESKTOP_NAME = "connectite.desktop"
 AUTOSTART_DIR = Path.home() / ".config" / "autostart"
@@ -114,6 +114,7 @@ class ShareWindow:
         self.tray = None
         self.tray_start = None
         self.tray_stop = None
+        self.tray_quit = None
         self._source_ids = []
         self._target_ids = []
 
@@ -1013,13 +1014,13 @@ class ShareWindow:
         self.tray_stop = self.Gtk.MenuItem.new_with_label("Stop")
         help_item = self.Gtk.MenuItem.new_with_label("Help")
         about_item = self.Gtk.MenuItem.new_with_label("About")
-        quit_item = self.Gtk.MenuItem.new_with_label("Quit")
+        self.tray_quit = self.Gtk.MenuItem.new_with_label("Quit")
         self.tray_start.connect("activate", self._tray_start_share)
         self.tray_stop.connect("activate", self._tray_stop_share)
         help_item.connect("activate", self._tray_help)
         about_item.connect("activate", self._tray_about)
-        quit_item.connect("activate", self._quit)
-        for item in (self.tray_start, self.tray_stop, help_item, about_item, quit_item):
+        self.tray_quit.connect("activate", self._quit)
+        for item in (self.tray_start, self.tray_stop, help_item, about_item, self.tray_quit):
             menu.append(item)
         menu.show_all()
         return menu
@@ -1029,6 +1030,8 @@ class ShareWindow:
             return
         self.tray_start.set_sensitive(not self._sharing and not self._busy)
         self.tray_stop.set_sensitive(self._sharing and not self._busy)
+        if self.tray_quit is not None:
+            self.tray_quit.set_sensitive(not self._busy)
         if self._sharing:
             text = "Connectite — Sharing"
         else:
@@ -1061,9 +1064,36 @@ class ShareWindow:
         self._on_about()
 
     def _quit(self, *_args):
+        if self._busy:
+            return
+        self._busy = True
+        self.button.set_sensitive(False)
+        self._sync_tray()
+        self.header.set_subtitle("Stopping…")
+
+        def work():
+            error = ""
+            try:
+                self.backend.stop()
+            except ShareError as exc:
+                error = str(exc)
+            except Exception as exc:
+                error = str(exc)
+            self.GLib.idle_add(self._quit_finished, error)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _quit_finished(self, error):
+        if error:
+            self._busy = False
+            self.button.set_sensitive(True)
+            self._sync_tray()
+            self._show_error(error)
+            return False
         app = self.window.get_application()
         if app is not None:
             app.quit()
+        return False
 
     def _on_button(self, _button):
         if self._sharing:
