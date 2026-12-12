@@ -270,4 +270,3 @@ else
 fi
 
 install_files "$MODE" "$PREFIX" "$TARGET_HOME"
-
