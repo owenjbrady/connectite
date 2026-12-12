@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """The window where you pick the WAN, the LAN, and start sharing.
 
-GTK app for the easy software router. Pick the WAN and the LAN, change
-the ranges and DNS, pin a device, and start or stop sharing. Closing or
-minimizing the window leaves it in the tray. A running share stays up.
-Update installs the latest GitHub release without stopping that share.
+Pick the WAN and the LAN, set the ranges and DNS, pin a device, and start
+or stop sharing. The WAN can be Wi-Fi, Ethernet, a USB Android phone, or
+no internet. The LAN is an Ethernet adapter or a Wi-Fi broadcast. Closing
+or minimizing the window leaves it in the tray, and a running share stays
+up. Update installs the latest release from GitHub.
 By Owen Brady.
 """
 
