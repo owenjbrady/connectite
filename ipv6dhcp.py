@@ -7,11 +7,11 @@ delegates the other prefixes upstream gave this computer, then routes each
 delegated prefix to the router that asked for it. It listens on UDP 547.
 
 It also writes the DHCP options NetworkManager's dnsmasq reads: DNS, pinned
-addresses, names such as connectite.lan, and the clock.
+addresses, and names such as connectite.lan.
 
-The same program serves the status page on port 80 and a small clock on
-UDP 123, both bound to the LAN address. Stay-awake is held here, so closing
-the window does not drop it. It has to run as root.
+The same program serves the status page on port 80, bound to the LAN
+address. Stay-awake is held here, so closing the window does not drop it.
+It has to run as root.
 """
 
 from __future__ import annotations
@@ -731,7 +731,7 @@ def client_dns_config(addresses):
 
 
 def lan_dhcp_config(addresses, hosts, gateway):
-    """dnsmasq lines for DNS, pinned devices, LAN names, and the clock."""
+    """dnsmasq lines for DNS, pinned devices, and LAN names."""
     lines = []
     base = client_dns_config(addresses)
     if base:
@@ -1409,7 +1409,7 @@ def router_page(lan_address):
 
 
 class Router:
-    """Stay awake, answer the LAN clock, and serve the status page.
+    """Stay awake and serve the status page.
 
     This is separate from IPv6 DHCP so closing the window does not drop it,
     and stopping it does not stop address assignment.
@@ -1627,7 +1627,7 @@ def stop_router_process():
 
 def main(argv):
     parser = argparse.ArgumentParser(
-        description="Connectite helper for IPv6 DHCP, the status page, the clock, and stay-awake"
+        description="Connectite helper for IPv6 DHCP, the status page, and stay-awake"
     )
     parser.add_argument("--iface")
     parser.add_argument("--upstream", default="")

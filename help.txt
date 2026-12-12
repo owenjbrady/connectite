@@ -38,7 +38,7 @@ Press Start sharing.
 
 Stay awake while routing keeps this computer awake, including with the lid closed, until you press Stop sharing. Closing the window leaves the router running. The first time these services start, approve the administrator prompt.
 
-Select a device and pin it to keep that address. A name such as asus is reached as asus.lan. connectite.lan is this computer. The LAN is offered the time from this computer. Pins, names, and the clock apply the next time sharing starts.
+Select a device and pin it to keep that address. A name such as asus is reached as asus.lan. connectite.lan is this computer. Pins and names apply the next time sharing starts.
 
 Closing the window leaves sharing running. Open Connectite again and press Stop sharing to turn that adapter back into a normal connection.
 

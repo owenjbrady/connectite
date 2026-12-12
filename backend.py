@@ -3,7 +3,7 @@
 Starts and stops the LAN. The WAN is the connection this computer already
 has, including no internet. The LAN is any Ethernet adapter, or a Wi-Fi
 broadcast. This sets the address range, DNS, and pinned devices, then asks
-the root helper for IPv6, the clock, the status page, and stay-awake.
+the root helper for IPv6, the status page, and stay-awake.
 Stop sharing puts the LAN adapter back on a normal DHCP client.
 """
 
@@ -842,7 +842,7 @@ def _write_router_error(message):
 
 
 def ensure_router(lan_ip, stay_awake=True):
-    """Hold the machine awake and serve the LAN clock and status page."""
+    """Hold the machine awake and serve the status page."""
     lan_ip = str(ipaddress.IPv4Address(lan_ip)) if lan_ip else ""
     current = router_status()
     if (
@@ -1301,8 +1301,6 @@ class Backend:
                     parts = []
                     if info.get("stay_awake"):
                         parts.append("awake")
-                    if info.get("ntp"):
-                        parts.append("clock")
                     if info.get("page"):
                         parts.append("status page")
                     sharing["router_text"] = "Router    " + ", ".join(parts) if parts else "Router    running"
