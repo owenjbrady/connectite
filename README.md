@@ -1,6 +1,6 @@
 # Connectite for Linux
 
-Connectite turns a Debian-based computer into a straightforward, dual-stack software router. Choose an upstream **WAN** interface and a downstream **LAN** interface, and Connectite handles addressing, local DNS, DHCPv4/DHCPv6, prefix delegation, and NAT so connected devices—or even another hardware router—can get online through this machine.
+Connectite turns a Debian-based computer into a straightforward, dual-stack software router. Choose an upstream **WAN** interface and a downstream **LAN** interface, and Connectite handles addressing, local DNS, DHCPv4/DHCPv6, prefix delegation, and NAT so connected devices or even another hardware router can get online through this machine.
 
 ## Download
 
@@ -16,10 +16,10 @@ sudo apt install ./connectite_1.3.14_all.deb
 
 Every share pairs a **WAN** (upstream) with a **LAN** (downstream):
 
-- **WAN (Upstream)**: The connection this computer already uses—Wi-Fi, Ethernet, a USB-tethered Android phone, or **No internet** for an isolated local network. All downstream traffic routes out through the WAN.
-  - **Android USB tethering**: Connect your phone over USB and enable USB tethering on the device (Connectite does not toggle tethering remotely). Connectite identifies it as `Android phone`—including the phone model when exposed over USB—while leaving Wi-Fi or a second Ethernet port free for the LAN. Phone tethering typically provides IPv4 only; a private IPv6 range on the LAN still operates normally.
+- **WAN (Upstream)**: The connection this computer already uses Wi-Fi, Ethernet, a USB-tethered Android phone, or **No internet** for an isolated local network. All downstream traffic routes out through the WAN.
+  - **Android USB tethering**: Connect your phone over USB and enable USB tethering on the device (Connectite does not toggle tethering remotely). Connectite identifies it as `Android phone` including the phone model when exposed over USB while leaving Wi-Fi or a second Ethernet port free for the LAN. Phone tethering typically provides IPv4 only; a private IPv6 range on the LAN still operates normally.
 - **LAN (Downstream)**: The network Connectite creates on any Ethernet adapter or a local Wi-Fi broadcast. This machine acts as the default gateway, serving DHCPv4/DHCPv6 leases, local `.lan` hostnames (such as `connectite.lan`), NTP time, and a live status page.
-  - **Feeding another router**: Connect your LAN Ethernet adapter to the downstream router's WAN port. Keep the WAN and LAN on separate interfaces so the upstream connection remains undisturbed. When **Stay awake while routing** is enabled, Connectite inhibits sleep—even when a laptop lid is closed.
+  - **Feeding another router**: Connect your LAN Ethernet adapter to the downstream router's WAN port. Keep the WAN and LAN on separate interfaces so the upstream connection remains undisturbed. When **Stay awake while routing** is enabled, Connectite inhibits sleep even when a laptop lid is closed.
   - **Local-only mode**: Selecting no internet still stands up a full private LAN so connected devices can reach this machine and one another without external routing.
 
 ## Screenshots
@@ -119,7 +119,7 @@ Open **Connectite** from the application menu or run `connectite`:
 
 ### Status Page
 
-While sharing is active, devices on the LAN can open `http://connectite.lan:53902/` (or the gateway IP, such as `http://10.42.0.1:53902/`; Connectite falls back to nearby ports and displays the active URL if `53902` is in use) once they obtain a lease. The page displays gateway details, laptop battery state, WAN route, and visible LAN clients—never the Wi-Fi passphrase.
+While sharing is active, devices on the LAN can open `http://connectite.lan:53902/` (or the gateway IP, such as `http://10.42.0.1:53902/`; Connectite falls back to nearby ports and displays the active URL if `53902` is in use) once they obtain a lease. The page displays gateway details, laptop battery state, WAN route, and visible LAN clients never the Wi-Fi passphrase.
 
 ## Uninstall
 
@@ -137,6 +137,6 @@ Add `--user` for a per-user install. Removing Connectite stops the privileged IP
 - **Shared adapter stalls on "getting an address"**: Both sides are awaiting DHCP; press **Start sharing** so Connectite begins serving leases.
 - **IPv6 reports "waiting for a prefix"**: Your upstream router has not delegated or advertised an IPv6 prefix yet.
 - **DHCPv6 prompts for an administrator password**: Approve the Polkit dialogue so Connectite can bind privileged ports and manage IPv6 leases; it stays active even if the window is closed.
-- **Downstream router receives an address, but clients behind it do not**: When upstream supplies a larger block (such as a `/62` or `/56`), Connectite delegates spare `/64` prefixes via DHCPv6-PD—listed in the status line—once the downstream router requests a prefix (`IA_PD`).
+- **Downstream router receives an address, but clients behind it do not**: When upstream supplies a larger block (such as a `/62` or `/56`), Connectite delegates spare `/64` prefixes via DHCPv6-PD listed in the status line once the downstream router requests a prefix (`IA_PD`).
 - **NetworkManager rejects configuration changes**: Ensure `polkitd` (or `policykit-1`) is installed, then log out and back in if it was just added.
 - **Wi-Fi frequency appears blank**: Install `iw` (Connectite checks `PATH` and `/usr/sbin`).
