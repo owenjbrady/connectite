@@ -56,6 +56,7 @@ Categories=Network;
 Keywords=hotspot;ethernet;dhcp;share;router;wifi;
 StartupNotify=true
 EOF
+chmod 0644 "$STAGE/usr/share/applications/connectite.desktop"
 
 cat > "$STAGE/DEBIAN/control" << EOF
 Package: $PKG
@@ -73,6 +74,7 @@ Description: Easy software router
  The LAN gets addresses, names, and a status page. IPv6 DHCP can
  hand a spare prefix to another router.
 EOF
+chmod 0644 "$STAGE/DEBIAN/control"
 
 cat > "$STAGE/DEBIAN/prerm" << 'EOF'
 #!/bin/sh
@@ -88,6 +90,34 @@ chmod 0755 "$STAGE/DEBIAN/prerm"
 cat > "$STAGE/DEBIAN/postinst" << 'EOF'
 #!/bin/sh
 set -e
+# Clear any stale user-local install for the invoking user so it cannot shadow /usr/bin/connectite.
+TARGET_USER=""
+if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+    TARGET_USER="$SUDO_USER"
+elif [ -n "${PKEXEC_UID:-}" ] && [ "$PKEXEC_UID" != "0" ]; then
+    TARGET_USER=$(getent passwd "$PKEXEC_UID" 2>/dev/null | cut -d: -f1 || true)
+fi
+if [ -n "$TARGET_USER" ]; then
+    TARGET_HOME=$(getent passwd "$TARGET_USER" 2>/dev/null | cut -d: -f6 || true)
+    if [ -n "$TARGET_HOME" ] && [ "$TARGET_HOME" != "/" ] && [ -d "$TARGET_HOME" ]; then
+        rm -f \
+            "$TARGET_HOME/.local/bin/connectite" \
+            "$TARGET_HOME/.local/share/applications/connectite.desktop" \
+            "$TARGET_HOME/.local/share/icons/hicolor/scalable/apps/connectite.svg" || true
+        rm -rf \
+            "$TARGET_HOME/.local/share/connectite" \
+            "$TARGET_HOME/.local/share/doc/connectite" || true
+        if command -v update-desktop-database >/dev/null 2>&1 && [ -d "$TARGET_HOME/.local/share/applications" ]; then
+            update-desktop-database -q "$TARGET_HOME/.local/share/applications" || true
+        fi
+        SHORTCUT="$TARGET_HOME/Desktop/Connectite.desktop"
+        if [ -f "$SHORTCUT" ] && grep -q '\.local/bin/connectite' "$SHORTCUT" 2>/dev/null; then
+            cp /usr/share/applications/connectite.desktop "$SHORTCUT" || true
+            chmod 0755 "$SHORTCUT" || true
+            chown "${TARGET_USER}:${TARGET_USER}" "$SHORTCUT" 2>/dev/null || true
+        fi
+    fi
+fi
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database -q /usr/share/applications || true
 fi

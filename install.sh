@@ -192,7 +192,16 @@ EOF
             "$target_home/Desktop/subnetlinux.desktop" \
             "$target_home/Desktop/Internet Share.desktop"
         if [ "$mode" = "system" ]; then
-            rm -f "$target_home/.local/share/applications/connectite.desktop"
+            rm -f \
+                "$target_home/.local/bin/connectite" \
+                "$target_home/.local/share/applications/connectite.desktop" \
+                "$target_home/.local/share/icons/hicolor/scalable/apps/connectite.svg"
+            rm -rf \
+                "$target_home/.local/share/connectite" \
+                "$target_home/.local/share/doc/connectite"
+            if command -v update-desktop-database >/dev/null 2>&1 && [ -d "$target_home/.local/share/applications" ]; then
+                update-desktop-database "$target_home/.local/share/applications" >/dev/null 2>&1 || true
+            fi
         fi
     fi
 

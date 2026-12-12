@@ -128,6 +128,15 @@ class ConnectiteTests(unittest.TestCase):
         self.assertNotIn('LinkButton.new_with_label("",', src)
         self.assertIn("except ImportError:", src)
 
+    def test_system_install_and_deb_clear_stale_user_install(self):
+        install_src = (ROOT / "install.sh").read_text(encoding="utf-8")
+        self.assertIn("$target_home/.local/bin/connectite", install_src)
+        self.assertIn("$target_home/.local/share/connectite", install_src)
+        deb_src = (ROOT / "build-deb.sh").read_text(encoding="utf-8")
+        self.assertIn("$TARGET_HOME/.local/bin/connectite", deb_src)
+        self.assertIn("$TARGET_HOME/.local/share/connectite", deb_src)
+        self.assertIn("$TARGET_HOME/Desktop/Connectite.desktop", deb_src)
+
 
 if __name__ == "__main__":
     unittest.main()

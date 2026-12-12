@@ -72,7 +72,7 @@ APP_NAME = "Connectite for Linux"
 APP_DESCRIPTION = "Easy software router for Debian and Ubuntu"
 LAUNCHER_NAME = "Connectite"
 APP_AUTHOR = "Owen Brady"
-APP_VERSION = "1.3.14"
+APP_VERSION = "1.3.15"
 APP_DIR = Path(__file__).resolve().parent
 DESKTOP_NAME = "connectite.desktop"
 AUTOSTART_DIR = Path.home() / ".config" / "autostart"
@@ -284,11 +284,22 @@ def _replace_file(dest, data, mode):
 def apply_user_files(extracted, prefix, home=None):
     root = Path(extracted)
     share_src = root / "usr" / "share" / "connectite"
+    if not share_src.is_dir() or share_src.is_symlink():
+        raise UpdateError("The release is missing application files.")
     prefix = Path(prefix)
     share = prefix / "share" / "connectite"
-    for name in USER_RELEASE_FILES:
+    names = list(USER_RELEASE_FILES)
+    seen = set(names)
+    for entry in sorted(share_src.iterdir()):
+        if entry.name not in seen and (entry.is_symlink() or not entry.is_dir()):
+            names.append(entry.name)
+            seen.add(entry.name)
+    staged = []
+    for name in names:
         data = _regular_file(root, share_src / name)
         mode = 0o755 if name == "connectite.py" else 0o644
+        staged.append((name, data, mode))
+    for name, data, mode in staged:
         _replace_file(share / name, data, mode)
     policy = root / "usr" / "share" / "polkit-1" / "actions" / "com.owenbrady.connectite.policy"
     if policy.exists() or policy.is_symlink():
@@ -1992,6 +2003,8 @@ def _update_self_test():
         stage = work / "stage"
         debian = stage / "DEBIAN"
         debian.mkdir(parents=True)
+        os.chmod(stage, 0o755)
+        os.chmod(debian, 0o755)
         (debian / "control").write_text(
             "Package: connectite\nVersion: 9.9.9\nArchitecture: all\nMaintainer: test\nDescription: test\n"
         )
@@ -1999,6 +2012,7 @@ def _update_self_test():
         bundled.mkdir(parents=True)
         for name in USER_RELEASE_FILES:
             (bundled / name).write_text(f"payload {name}\n")
+        (bundled / "future_module.py").write_text("payload future_module.py\n")
         policy_dir = stage / "usr" / "share" / "polkit-1" / "actions"
         policy_dir.mkdir(parents=True)
         (policy_dir / "com.owenbrady.connectite.policy").write_text("policy\n")
@@ -2021,6 +2035,7 @@ def _update_self_test():
         apply_user_files(extracted, prefix, home=home)
         installed = prefix / "share" / "connectite"
         assert (installed / "connectite.py").read_text() == "payload connectite.py\n"
+        assert (installed / "future_module.py").read_text() == "payload future_module.py\n"
         assert (installed / "com.owenbrady.connectite.policy").read_text() == "policy\n"
         wrapper = (prefix / "bin" / "connectite").read_text()
         assert wrapper.startswith("#!/bin/sh\n")
