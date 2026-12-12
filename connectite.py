@@ -4,13 +4,21 @@
 GTK app for the easy software router. Pick the WAN and the LAN, change
 the ranges and DNS, pin a device, and start or stop sharing. Closing or
 minimizing the window leaves it in the tray. A running share stays up.
+Update installs the latest GitHub release without stopping that share.
 By Owen Brady.
 """
 
 from __future__ import annotations
 
+import json
+import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import threading
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 from backend import (
@@ -53,10 +61,312 @@ APP_NAME = "Connectite for Linux"
 APP_DESCRIPTION = "Easy software router for Debian and Ubuntu"
 LAUNCHER_NAME = "Connectite"
 APP_AUTHOR = "Owen Brady"
-APP_VERSION = "1.3.5"
+APP_VERSION = "1.3.6"
 APP_DIR = Path(__file__).resolve().parent
 DESKTOP_NAME = "connectite.desktop"
 AUTOSTART_DIR = Path.home() / ".config" / "autostart"
+RELEASE_API = "https://api.github.com/repos/owenjbrady/connectite/releases/latest"
+RELEASE_HOSTS = frozenset(
+    {
+        "api.github.com",
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "github-releases.githubusercontent.com",
+    }
+)
+MAX_RELEASE_BYTES = 20 * 1024 * 1024
+USER_RELEASE_FILES = (
+    "backend.py",
+    "connectite.py",
+    "ipv6dhcp.py",
+    "help.txt",
+    "connectite.svg",
+)
+
+
+class UpdateError(Exception):
+    pass
+
+
+def parse_version(text):
+    raw = str(text).strip()
+    if raw[:1] in {"v", "V"}:
+        raw = raw[1:]
+    if not raw:
+        return ()
+    parts = []
+    for piece in raw.split("."):
+        if not piece.isdigit():
+            return ()
+        parts.append(int(piece))
+    return tuple(parts)
+
+
+def version_is_newer(latest, current):
+    new = parse_version(latest)
+    old = parse_version(current)
+    if not new or not old:
+        return False
+    width = max(len(new), len(old))
+    new = new + (0,) * (width - len(new))
+    old = old + (0,) * (width - len(old))
+    return new > old
+
+
+def release_url_allowed(url):
+    parsed = urllib.parse.urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or parsed.username or parsed.password or host not in RELEASE_HOSTS:
+        return False
+    if host == "api.github.com":
+        return parsed.path == "/repos/owenjbrady/connectite/releases/latest"
+    if host == "github.com":
+        prefix = "/owenjbrady/connectite/releases/download/v"
+        name = parsed.path.rsplit("/", 1)[-1]
+        return parsed.path.startswith(prefix) and name.startswith("connectite_") and name.endswith("_all.deb")
+    return parsed.path.startswith("/")
+
+
+def release_deb(payload):
+    tag = str(payload.get("tag_name") or "")
+    version = tag[1:] if tag.startswith(("v", "V")) else tag
+    if not parse_version(version):
+        return "", ""
+    expected = f"connectite_{version}_all.deb"
+    for asset in payload.get("assets") or []:
+        if not isinstance(asset, dict) or asset.get("name") != expected:
+            continue
+        url = str(asset.get("browser_download_url") or "")
+        if release_url_allowed(url) and url.endswith("/" + expected):
+            return version, url
+    return version, ""
+
+
+def install_mode(app_dir=None):
+    folder = Path(app_dir or APP_DIR).resolve()
+    if (folder / ".git").exists():
+        return "source"
+    if folder.name != "connectite" or folder.parent.name != "share":
+        return "source"
+    prefix = folder.parent.parent
+    try:
+        prefix.resolve().relative_to(Path.home().resolve())
+    except ValueError:
+        return "system"
+    return "user"
+
+
+def _release_opener():
+    class Redirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            if not release_url_allowed(newurl):
+                raise UpdateError("The download moved to an unexpected address.")
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    return urllib.request.build_opener(Redirect)
+
+
+def _read_limited(response, limit):
+    chunks = []
+    total = 0
+    while True:
+        block = response.read(64 * 1024)
+        if not block:
+            break
+        total += len(block)
+        if total > limit:
+            raise UpdateError("The download is larger than expected.")
+        chunks.append(block)
+    return b"".join(chunks)
+
+
+def fetch_latest_release():
+    if not release_url_allowed(RELEASE_API):
+        raise UpdateError("The update address is not allowed.")
+    request = urllib.request.Request(
+        RELEASE_API,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": f"Connectite/{APP_VERSION}",
+        },
+    )
+    try:
+        with _release_opener().open(request, timeout=30) as response:
+            raw = _read_limited(response, 1024 * 1024)
+    except UpdateError:
+        raise
+    except Exception as exc:
+        raise UpdateError("Couldn't reach GitHub.") from exc
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise UpdateError("GitHub sent a response Connectite couldn't read.") from exc
+    version, url = release_deb(payload)
+    if not version or not url:
+        raise UpdateError("The latest release has no package to install.")
+    return version, url
+
+
+def download_release(url, dest):
+    if not release_url_allowed(url):
+        raise UpdateError("The download address is not allowed.")
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/octet-stream",
+            "User-Agent": f"Connectite/{APP_VERSION}",
+        },
+    )
+    try:
+        with _release_opener().open(request, timeout=60) as response:
+            data = _read_limited(response, MAX_RELEASE_BYTES)
+    except UpdateError:
+        raise
+    except Exception as exc:
+        raise UpdateError("Couldn't download the release.") from exc
+    if not data.startswith(b"!<arch>\n"):
+        raise UpdateError("The download is not a package.")
+    dest.write_bytes(data)
+    os.chmod(dest, 0o644)
+
+
+def _tool(name):
+    found = shutil.which(name)
+    if not found:
+        raise UpdateError(f"{name} is not installed.")
+    return found
+
+
+def extract_deb(deb_path, dest):
+    completed = subprocess.run(
+        [_tool("dpkg-deb"), "-x", str(deb_path), str(dest)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if completed.returncode != 0:
+        raise UpdateError("Couldn't open the package.")
+
+
+def _regular_file(root, path):
+    if path.is_symlink():
+        raise UpdateError("The package contains a link Connectite won't follow.")
+    try:
+        path.resolve().relative_to(root.resolve())
+    except ValueError as exc:
+        raise UpdateError("The package contains a file outside itself.") from exc
+    if not path.is_file():
+        raise UpdateError("The release is missing a file.")
+    return path.read_bytes()
+
+
+def _replace_file(dest, data, mode):
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    temporary = dest.with_name(dest.name + ".new")
+    temporary.write_bytes(data)
+    os.chmod(temporary, mode)
+    os.replace(temporary, dest)
+
+
+def apply_user_files(extracted, prefix, home=None):
+    root = Path(extracted)
+    share_src = root / "usr" / "share" / "connectite"
+    prefix = Path(prefix)
+    share = prefix / "share" / "connectite"
+    for name in USER_RELEASE_FILES:
+        data = _regular_file(root, share_src / name)
+        mode = 0o755 if name == "connectite.py" else 0o644
+        _replace_file(share / name, data, mode)
+    policy = root / "usr" / "share" / "polkit-1" / "actions" / "com.owenbrady.connectite.policy"
+    if policy.exists() or policy.is_symlink():
+        _replace_file(share / policy.name, _regular_file(root, policy), 0o644)
+    readme = _regular_file(root, root / "usr" / "share" / "doc" / "connectite" / "README.md")
+    _replace_file(prefix / "share" / "doc" / "connectite" / "README.md", readme, 0o644)
+    icon = _regular_file(root, share_src / "connectite.svg")
+    _replace_file(prefix / "share" / "icons" / "hicolor" / "scalable" / "apps" / "connectite.svg", icon, 0o644)
+    script = share / "connectite.py"
+    _replace_file(
+        prefix / "bin" / "connectite",
+        f'#!/bin/sh\nexec /usr/bin/python3 "{script}" "$@"\n'.encode(),
+        0o755,
+    )
+    # Desktop Entry Version is the file spec, not the app version.
+    desktop = f"""[Desktop Entry]
+Version=1.0
+Type=Application
+Name={LAUNCHER_NAME}
+GenericName=Easy software router
+Comment={APP_DESCRIPTION}
+Exec={prefix / "bin" / "connectite"}
+Icon={share / "connectite.svg"}
+Terminal=false
+Categories=Network;
+Keywords=hotspot;ethernet;dhcp;share;router;wifi;
+StartupNotify=true
+"""
+    _replace_file(prefix / "share" / "applications" / DESKTOP_NAME, desktop.encode(), 0o644)
+    home = Path(home) if home is not None else Path.home()
+    desktop_dir = home / "Desktop"
+    if desktop_dir.is_dir():
+        shortcut = desktop_dir / "Connectite.desktop"
+        _replace_file(shortcut, desktop.encode(), 0o755)
+        old = desktop_dir / "Connectite for Linux.desktop"
+        if old.exists():
+            old.unlink()
+        if shutil.which("gio"):
+            subprocess.run(
+                ["gio", "set", str(shortcut), "metadata::trusted", "true"],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+
+def system_install_command(deb_path):
+    return [_tool("pkexec"), _tool("apt-get"), "install", "-y", str(deb_path)]
+
+
+def install_system_release(deb_path):
+    os.chmod(deb_path, 0o644)
+    completed = subprocess.run(
+        system_install_command(deb_path),
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if completed.returncode in {126, 127}:
+        raise UpdateError("The update was cancelled.")
+    if completed.returncode != 0:
+        lines = (completed.stderr or completed.stdout or "").strip().splitlines()
+        detail = lines[-1][:240] if lines else "apt-get failed."
+        raise UpdateError(f"The package didn't install. {detail}")
+
+
+def install_release(url, mode, prefix=None, home=None):
+    if mode == "source":
+        raise UpdateError("This window is running from the source folder. Update works from the installed Connectite.")
+    if mode not in {"user", "system"}:
+        raise UpdateError("This copy of Connectite can't update itself.")
+    temporary = Path(tempfile.mkdtemp(prefix="connectite-update-"))
+    try:
+        deb = temporary / "connectite.deb"
+        download_release(url, deb)
+        if mode == "user":
+            extracted = temporary / "files"
+            extracted.mkdir()
+            extract_deb(deb, extracted)
+            target = Path(prefix) if prefix is not None else APP_DIR.parent.parent
+            apply_user_files(extracted, target, home=home)
+        else:
+            install_system_release(deb)
+    finally:
+        shutil.rmtree(temporary, ignore_errors=True)
+
+
+def relaunch():
+    script = str(APP_DIR / "connectite.py")
+    os.execv(sys.executable, [sys.executable, script])
 
 
 def set_autostart(enabled):
@@ -115,7 +425,9 @@ class ShareWindow:
         self.tray = None
         self.tray_start = None
         self.tray_stop = None
+        self.tray_update = None
         self.tray_quit = None
+        self.update_button = None
         self._source_ids = []
         self._target_ids = []
 
@@ -144,6 +456,10 @@ class ShareWindow:
         self.help_button.set_tooltip_text("How the WAN and the LAN work")
         self.help_button.connect("clicked", self._on_help)
         header.pack_end(self.help_button)
+        self.update_button = Gtk.Button(label="Update")
+        self.update_button.set_tooltip_text("Download the latest Connectite from GitHub")
+        self.update_button.connect("clicked", self._on_update)
+        header.pack_end(self.update_button)
         self.header = header
         self.window.set_titlebar(header)
 
@@ -781,7 +1097,8 @@ class ShareWindow:
             style.add_class("suggested-action")
 
     def _show_idle(self):
-        self.header.set_subtitle("Not sharing")
+        if not self._busy:
+            self.header.set_subtitle("Not sharing")
         self.status_title.set_markup("<b>Not sharing</b>")
         self.status_body.set_text(
             "Choose the WAN first: the connection this computer already has, or no internet. "
@@ -794,10 +1111,12 @@ class ShareWindow:
     def _show_sharing(self, sharing, clients):
         if sharing["type"] == "wifi":
             where = sharing["ssid"] or "Wi-Fi hotspot"
-            self.header.set_subtitle(f"Hotspot {where}")
+            if not self._busy:
+                self.header.set_subtitle(f"Hotspot {where}")
         else:
             where = "Ethernet"
-            self.header.set_subtitle("Sharing over Ethernet")
+            if not self._busy:
+                self.header.set_subtitle("Sharing over Ethernet")
         self.status_title.set_markup(f"<b>Sharing over {where}</b>")
         lines = []
         if sharing.get("wan_text"):
@@ -850,6 +1169,18 @@ class ShareWindow:
             self.tree.hide()
             self.empty_clients.set_text("Waiting for a device to connect.")
             self.empty_clients.show()
+
+    def _tell(self, message):
+        self._present()
+        dialog = self.Gtk.MessageDialog(
+            parent=self.window,
+            flags=self.Gtk.DialogFlags.MODAL,
+            type=self.Gtk.MessageType.INFO,
+            buttons=self.Gtk.ButtonsType.OK,
+            text=message,
+        )
+        dialog.run()
+        dialog.destroy()
 
     def _show_note(self, message):
         self.info.set_message_type(self.Gtk.MessageType.INFO)
@@ -1027,22 +1358,35 @@ class ShareWindow:
         self.tray_stop = self.Gtk.MenuItem.new_with_label("Stop")
         help_item = self.Gtk.MenuItem.new_with_label("Help")
         about_item = self.Gtk.MenuItem.new_with_label("About")
+        self.tray_update = self.Gtk.MenuItem.new_with_label("Update")
         self.tray_quit = self.Gtk.MenuItem.new_with_label("Quit")
         self.tray_start.connect("activate", self._tray_start_share)
         self.tray_stop.connect("activate", self._tray_stop_share)
         help_item.connect("activate", self._tray_help)
         about_item.connect("activate", self._tray_about)
+        self.tray_update.connect("activate", self._on_update)
         self.tray_quit.connect("activate", self._quit)
-        for item in (self.tray_start, self.tray_stop, help_item, about_item, self.tray_quit):
+        for item in (
+            self.tray_start,
+            self.tray_stop,
+            help_item,
+            about_item,
+            self.tray_update,
+            self.tray_quit,
+        ):
             menu.append(item)
         menu.show_all()
         return menu
 
     def _sync_tray(self):
+        if self.update_button is not None:
+            self.update_button.set_sensitive(not self._busy)
         if self.tray is None or self.tray_start is None:
             return
         self.tray_start.set_sensitive(not self._sharing and not self._busy)
         self.tray_stop.set_sensitive(self._sharing and not self._busy)
+        if self.tray_update is not None:
+            self.tray_update.set_sensitive(not self._busy)
         if self.tray_quit is not None:
             self.tray_quit.set_sensitive(not self._busy)
         if self._sharing:
@@ -1075,6 +1419,80 @@ class ShareWindow:
     def _tray_about(self, *_args):
         self._present()
         self._on_about()
+
+    def _on_update(self, *_args):
+        if self._busy:
+            return
+        mode = install_mode()
+        if mode == "source":
+            self._tell(
+                "This window is running from the source folder. Update works from the installed Connectite."
+            )
+            return
+        self._busy = True
+        self.button.set_sensitive(False)
+        self._sync_tray()
+        self.header.set_subtitle("Checking…")
+
+        def work():
+            error = ""
+            version = ""
+            url = ""
+            try:
+                version, url = fetch_latest_release()
+            except UpdateError as exc:
+                error = str(exc)
+            except Exception as exc:
+                error = str(exc)
+            self.GLib.idle_add(self._update_checked, error, version, url, mode)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _update_checked(self, error, version, url, mode):
+        if error:
+            self._update_idle_done()
+            self._show_error(error)
+            return False
+        if not version_is_newer(version, APP_VERSION):
+            self._update_idle_done()
+            self._tell(f"Connectite {APP_VERSION} is already the latest.")
+            return False
+        if not self._confirm(
+            f"Update to Connectite {version}?",
+            "This downloads the latest release from GitHub. "
+            "A share that is already running stays up. Connectite will close and open again.",
+            "Update",
+        ):
+            self._update_idle_done()
+            return False
+        self.header.set_subtitle("Updating…")
+
+        def work():
+            error = ""
+            try:
+                install_release(url, mode)
+            except UpdateError as exc:
+                error = str(exc)
+            except Exception as exc:
+                error = str(exc)
+            self.GLib.idle_add(self._update_installed, error)
+
+        threading.Thread(target=work, daemon=True).start()
+        return False
+
+    def _update_installed(self, error):
+        if error:
+            self._update_idle_done()
+            self._show_error(error)
+            return False
+        relaunch()
+        return False
+
+    def _update_idle_done(self):
+        self._busy = False
+        self.button.set_sensitive(True)
+        self._sync_tray()
+        self._refresh()
 
     def _quit(self, *_args):
         if self._busy:
@@ -1220,11 +1638,108 @@ class ShareWindow:
         return False
 
 
+def _update_self_test():
+    assert parse_version("v1.3.6") == (1, 3, 6)
+    assert parse_version("1.3") == (1, 3)
+    assert parse_version("1.3.6-extra") == ()
+    assert version_is_newer("1.3.6", "1.3.5")
+    assert version_is_newer("1.3.10", "1.3.6")
+    assert version_is_newer("1.4.0", "1.3.9")
+    assert not version_is_newer("1.3.6", "1.3.6")
+    assert not version_is_newer("1.3.5", "1.3.6")
+    assert not version_is_newer("nope", "1.3.6")
+    official = "https://github.com/owenjbrady/connectite/releases/download/v1.3.6/connectite_1.3.6_all.deb"
+    assert release_url_allowed(RELEASE_API)
+    assert release_url_allowed(official)
+    assert release_url_allowed("https://objects.githubusercontent.com/connectite/pkg")
+    assert not release_url_allowed("http://github.com/owenjbrady/connectite/releases/download/v1.3.6/connectite_1.3.6_all.deb")
+    assert not release_url_allowed("https://github.com/other/connectite/releases/download/v1.3.6/connectite_1.3.6_all.deb")
+    assert not release_url_allowed("https://example.com/connectite_1.3.6_all.deb")
+    assert not release_url_allowed("https://user:pass@github.com/owenjbrady/connectite/releases/download/v1.3.6/connectite_1.3.6_all.deb")
+    version, url = release_deb(
+        {
+            "tag_name": "v9.9.9",
+            "assets": [
+                {"name": "notes.txt", "browser_download_url": "https://example.com/notes.txt"},
+                {"name": "connectite_9.9.9_all.deb", "browser_download_url": official.replace("1.3.6", "9.9.9")},
+            ],
+        }
+    )
+    assert version == "9.9.9"
+    assert url.endswith("/connectite_9.9.9_all.deb")
+    assert release_deb({"tag_name": "v1", "assets": []}) == ("1", "")
+    assert install_mode("/usr/share/connectite") == "system"
+    assert install_mode(Path.home() / ".local" / "share" / "connectite") == "user"
+    assert install_mode(APP_DIR) == "source"
+    command = system_install_command("/tmp/connectite_1.3.6_all.deb")
+    assert command[0].endswith("pkexec")
+    assert command[1].endswith("apt-get")
+    assert command[2:] == ["install", "-y", "/tmp/connectite_1.3.6_all.deb"]
+    assert "shell" not in command
+
+    work = Path(tempfile.mkdtemp(prefix="connectite-update-test-"))
+    try:
+        stage = work / "stage"
+        debian = stage / "DEBIAN"
+        debian.mkdir(parents=True)
+        (debian / "control").write_text(
+            "Package: connectite\nVersion: 9.9.9\nArchitecture: all\nMaintainer: test\nDescription: test\n"
+        )
+        bundled = stage / "usr" / "share" / "connectite"
+        bundled.mkdir(parents=True)
+        for name in USER_RELEASE_FILES:
+            (bundled / name).write_text(f"payload {name}\n")
+        policy_dir = stage / "usr" / "share" / "polkit-1" / "actions"
+        policy_dir.mkdir(parents=True)
+        (policy_dir / "com.owenbrady.connectite.policy").write_text("policy\n")
+        doc = stage / "usr" / "share" / "doc" / "connectite"
+        doc.mkdir(parents=True)
+        (doc / "README.md").write_text("readme\n")
+        deb = work / "connectite_9.9.9_all.deb"
+        built = subprocess.run(
+            ["dpkg-deb", "--build", str(stage), str(deb)],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        assert built.returncode == 0, built.stderr
+        extracted = work / "extracted"
+        extract_deb(deb, extracted)
+        prefix = work / "home" / ".local"
+        home = work / "home"
+        (home / "Desktop").mkdir(parents=True)
+        apply_user_files(extracted, prefix, home=home)
+        installed = prefix / "share" / "connectite"
+        assert (installed / "connectite.py").read_text() == "payload connectite.py\n"
+        assert (installed / "com.owenbrady.connectite.policy").read_text() == "policy\n"
+        wrapper = (prefix / "bin" / "connectite").read_text()
+        assert wrapper.startswith("#!/bin/sh\n")
+        assert str(prefix / "share" / "connectite" / "connectite.py") in wrapper
+        desktop = (prefix / "share" / "applications" / "connectite.desktop").read_text()
+        assert "Version=1.0" in desktop
+        assert f"Exec={prefix / 'bin' / 'connectite'}" in desktop
+        assert (home / "Desktop" / "Connectite.desktop").read_text() == desktop
+        linked = extracted / "usr" / "share" / "connectite" / "help.txt"
+        linked.unlink()
+        linked.symlink_to("/etc/passwd")
+        try:
+            apply_user_files(extracted, prefix, home=home)
+        except UpdateError:
+            pass
+        else:
+            raise AssertionError("symlink was copied")
+        assert (prefix / "share" / "connectite" / "help.txt").read_text() == "payload help.txt\n"
+    finally:
+        shutil.rmtree(work)
+
+
 def main():
     if "--test" in sys.argv:
         import backend
 
         backend._self_test()
+        _update_self_test()
+        print("update ok")
         return 0
     if "--start" in sys.argv:
         try:

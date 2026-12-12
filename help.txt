@@ -40,7 +40,7 @@ Stay awake while routing keeps this computer awake, including with the lid close
 
 Select a device and pin it to keep that address. A name such as asus is reached as asus.lan. connectite.lan is this computer. Pins and names apply the next time sharing starts.
 
-Closing the window or minimizing it puts Connectite in the tray. Sharing keeps running. Left-click the tray icon to open the window. Right-click it for Start, Stop, Help, About, and Quit. Quit stops sharing and closes Connectite. Press Stop sharing to turn that adapter back into a normal connection without closing the app.
+Closing the window or minimizing it puts Connectite in the tray. Sharing keeps running. Left-click the tray icon to open the window. Right-click it for Start, Stop, Help, About, Update, and Quit. Update downloads the latest Connectite release from GitHub and opens it. A share that is already running stays up. Quit stops sharing and closes Connectite. Press Stop sharing to turn that adapter back into a normal connection without closing the app.
 
 Status page
 
