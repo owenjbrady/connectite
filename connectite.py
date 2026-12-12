@@ -62,7 +62,7 @@ APP_NAME = "Connectite for Linux"
 APP_DESCRIPTION = "Easy software router for Debian and Ubuntu"
 LAUNCHER_NAME = "Connectite"
 APP_AUTHOR = "Owen Brady"
-APP_VERSION = "1.3.8"
+APP_VERSION = "1.3.9"
 APP_DIR = Path(__file__).resolve().parent
 DESKTOP_NAME = "connectite.desktop"
 AUTOSTART_DIR = Path.home() / ".config" / "autostart"
@@ -389,24 +389,53 @@ NoDisplay=true
     )
 
 
+def portrait_window_size(screen_width, screen_height, margin=8, frame=0):
+    """Largest portrait size that fits the usable screen.
+
+    The window manager may still shorten the height. Callers then narrow the
+    width so the window stays portrait and on screen.
+    """
+    width_room = max(1, int(screen_width) - margin * 2)
+    height_room = max(1, int(screen_height) - margin * 2 - frame)
+    if height_room > width_room:
+        return width_room, height_room
+    return min(width_room, max(1, height_room - 16)), height_room
+
+
+def _with_chipset(label, device):
+    chip = (device.get("chipset") or "").strip()
+    if not chip or chip.lower() in label.lower():
+        return label
+    return f"{label} · {chip}"
+
+
 def target_label(device):
     if device["type"] == "wifi":
-        return f"Wi-Fi hotspot ({device['iface']})"
-    return f"Ethernet ({device['iface']})"
+        label = f"Wi-Fi hotspot ({device['iface']})"
+    else:
+        label = f"Ethernet ({device['iface']})"
+    return _with_chipset(label, device)
 
 
 def source_label(device):
+    chip = (device.get("chipset") or "").strip()
     if device.get("phone"):
         base = "Android phone"
         if device.get("phone_name"):
             base = f"{base} · {device['phone_name']}"
     elif device["type"] == "wifi":
-        name = device["ssid"] or device["connection"] or device["iface"]
-        base = f"Wi-Fi · {name}"
+        parts = ["Wi-Fi"]
+        if chip:
+            parts.append(chip)
+        parts.append(device["ssid"] or device["connection"] or device["iface"])
         if device.get("freq"):
-            base = f"{base} · {device['freq']}"
+            parts.append(device["freq"])
+        base = " · ".join(parts)
+        chip = ""
     else:
         base = f"Ethernet · {device['iface']}"
+    if chip and chip.lower() not in base.lower():
+        base = f"{base} · {chip}"
     if device["ipv4"]:
         return f"{base} · {device['ipv4']}"
     return base
@@ -417,9 +446,10 @@ class ShareWindow:
         import gi
 
         gi.require_version("Gtk", "3.0")
-        from gi.repository import Gdk, Gtk
+        from gi.repository import Gdk, GLib, Gtk
 
         self.Gdk = Gdk
+        self.GLib = GLib
         self.Gtk = Gtk
         self.backend = Backend()
         self.settings = load_settings()
@@ -443,7 +473,9 @@ class ShareWindow:
 
 
         self.window = Gtk.ApplicationWindow(application=app, title=APP_NAME)
-        self.window.set_default_size(520, 640)
+        self._fitted = False
+        self._fit_portrait()
+        self.window.connect("map-event", self._on_map_fit)
         self.window.connect("delete-event", self._on_close)
         self.window.connect("window-state-event", self._on_window_state)
         self.window.set_icon_name("network-workgroup")
@@ -576,11 +608,17 @@ class ShareWindow:
         self.hotspot_box.pack_start(self.pass_row, False, False, 0)
         # Shown only while Share over is a Wi-Fi adapter. show_all skips it.
         self.hotspot_box.set_no_show_all(True)
-        root.pack_start(self.hotspot_box, False, False, 0)
 
         self.warn_label = self._hint("")
         self.warn_label.get_style_context().add_class("warning")
         root.pack_start(self.warn_label, False, False, 0)
+
+        self.button = Gtk.Button(label="Start sharing")
+        self.button.get_style_context().add_class("suggested-action")
+        self.button.get_style_context().add_class("share-button")
+        self.button.connect("clicked", self._on_button)
+        root.pack_start(self.button, False, False, 0)
+        root.pack_start(self.hotspot_box, False, False, 0)
 
         options = Gtk.Box(spacing=16)
         self.ipv4_check = Gtk.CheckButton.new_with_label("IPv4 and DHCP")
@@ -688,12 +726,6 @@ class ShareWindow:
         expander.add(network_box)
         root.pack_start(expander, False, False, 0)
 
-        self.button = Gtk.Button(label="Start sharing")
-        self.button.get_style_context().add_class("suggested-action")
-        self.button.get_style_context().add_class("share-button")
-        self.button.connect("clicked", self._on_button)
-        root.pack_start(self.button, False, False, 0)
-
         self.autostart = Gtk.CheckButton.new_with_label("Start sharing when I log in")
         self.autostart.set_active(bool(self.settings.get("autostart")))
         self.autostart.connect("toggled", self._on_autostart)
@@ -792,6 +824,54 @@ class ShareWindow:
         box.pack_start(self._title(title), False, False, 0)
         box.pack_start(widget, False, False, 0)
         return box
+
+    def _screen_workarea(self):
+        display = self.Gdk.Display.get_default()
+        if display is None or display.get_n_monitors() < 1:
+            return None
+        monitor = display.get_primary_monitor() or display.get_monitor(0)
+        return monitor.get_workarea()
+
+    def _fit_portrait(self):
+        work = self._screen_workarea()
+        if work is None:
+            self.window.set_default_size(520, 900)
+            return
+        width, height = portrait_window_size(work.width, work.height)
+        self.window.set_default_size(width, height)
+        self.window.resize(width, height)
+        self.window.move(work.x + max(0, (work.width - width) // 2), work.y)
+
+    def _settle_portrait(self):
+        """Stay portrait after the window manager shortens the height."""
+        work = self._screen_workarea()
+        if work is None:
+            return False
+        x, y = self.window.get_position()
+        width, height = self.window.get_size()
+        if y < work.y:
+            y = work.y
+        if y + height > work.y + work.height:
+            height = max(1, work.y + work.height - y)
+        width = min(width, max(1, work.x + work.width - x))
+        if width >= height:
+            width = max(360, height - 16)
+            x = work.x + max(0, (work.width - width) // 2)
+        else:
+            x = min(max(work.x, x), work.x + max(0, work.width - width))
+        self.window.resize(max(1, width), max(1, height))
+        self.window.move(max(work.x, x), max(work.y, y))
+        return False
+
+    def _on_map_fit(self, *_args):
+        if self._fitted:
+            return False
+        self._fitted = True
+        self._fit_portrait()
+        # Cinnamon applies its height cap after the first resize.
+        self.GLib.timeout_add(400, self._settle_portrait)
+        self.GLib.timeout_add(900, self._settle_portrait)
+        return False
 
     def _chosen_address(self):
         choice = self.address_choice.get_active_id() or "custom"
@@ -1731,6 +1811,23 @@ def _update_self_test():
         {"type": "ethernet", "iface": "usb0", "ipv4": "", "phone": True, "phone_name": ""}
     ) == "Android phone"
     assert source_label({"type": "ethernet", "iface": "enp0s1", "ipv4": "", "phone": False}) == "Ethernet · enp0s1"
+    assert source_label(
+        {
+            "type": "wifi",
+            "iface": "wlan0",
+            "ssid": "Home Wi-Fi",
+            "freq": "5 GHz",
+            "ipv4": "",
+            "chipset": "Intel Dual Band Wireless-AC 7265",
+        }
+    ) == "Wi-Fi · Intel Dual Band Wireless-AC 7265 · Home Wi-Fi · 5 GHz"
+    assert target_label(
+        {"type": "ethernet", "iface": "enx1", "chipset": "Realtek RTL8111/8168/8411"}
+    ) == "Ethernet (enx1) · Realtek RTL8111/8168/8411"
+    wide, tall = portrait_window_size(1920, 1038)
+    assert tall > wide and wide < 1920 and tall < 1038
+    narrow, high = portrait_window_size(800, 1280)
+    assert high > narrow and narrow < 800 and high < 1280
     assert parse_version("v1.3.6") == (1, 3, 6)
     assert parse_version("1.3") == (1, 3)
     assert parse_version("1.3.6-extra") == ()
