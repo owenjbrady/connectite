@@ -4,10 +4,10 @@ Connectite turns a Debian-based computer into a straightforward, dual-stack soft
 
 ## Download
 
-Download [connectite_1.3.12_all.deb](https://github.com/owenjbrady/connectite/releases/download/v1.3.12/connectite_1.3.12_all.deb) and install it with `apt`:
+Download [connectite_1.3.13_all.deb](https://github.com/owenjbrady/connectite/releases/download/v1.3.13/connectite_1.3.13_all.deb) and install it with `apt`:
 
 ```bash
-sudo apt install ./connectite_1.3.12_all.deb
+sudo apt install ./connectite_1.3.13_all.deb
 ```
 
 `apt` pulls in all required system packages automatically. To uninstall later, run `sudo apt remove connectite`. You can also build the `.deb` from source or install directly via `./install.sh` (both covered below).
@@ -90,7 +90,7 @@ Installs Connectite into `~/.local` without installing system packages (exits wi
 ```bash
 chmod +x build-deb.sh
 ./build-deb.sh
-sudo apt install ./connectite_1.3.12_all.deb
+sudo apt install ./connectite_1.3.13_all.deb
 ```
 
 Remove a `.deb` install anytime with `sudo apt remove connectite`.
@@ -106,7 +106,7 @@ Open **Connectite** from the application menu or run `connectite`:
    - **IPv6 prefix**: Follow the upstream prefix (for public IPv6 addressing), select `fd42:4242:4242::/64`, `fd00:10:42::/64`, or `fd12:3456:789a::/64`, or specify a custom `/64`.
    - **IPv6 DHCP pool**: Choose `::100–::1ff`, `::2–::ffff`, 20 addresses, or custom host bounds.
    - **DNS**: Keep DNS on this computer (for `.lan` resolution), or point clients to Cloudflare, Google, Quad9, or up to four custom DNS addresses.
-3. For a **Wi-Fi LAN**, configure the SSID, security (**WPA2 Personal**, **WPA3 Personal**, **Enhanced Open**, or **Open**), band (**Automatic**, **2.4 GHz**, or **5 GHz**), channel (when a band is chosen), and passphrase (8–63 characters for WPA2/WPA3).
+3. For a **Wi-Fi LAN**, configure the SSID, security (**WPA2 Personal**, **WPA3 Personal**, **Enhanced Open**, or **Open**), band (**Automatic**, **2.4 GHz**, or **5 GHz**), channel (when a band is chosen), and passphrase (8–63 characters for WPA2/WPA3), or click **Show Wi-Fi QR** to display a scannable join code.
    - Connectite warns before taking over a Wi-Fi adapter that is currently carrying your WAN connection. Use Ethernet or a separate adapter for the WAN to keep it online.
 4. Click **Start sharing**. Changes to ranges or DNS take effect on the next share start.
 

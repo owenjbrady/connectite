@@ -23,6 +23,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+import qr
 from backend import (
     ADDRESS_PRESETS,
     BAND_24,
@@ -63,7 +64,7 @@ APP_NAME = "Connectite for Linux"
 APP_DESCRIPTION = "Easy software router for Debian and Ubuntu"
 LAUNCHER_NAME = "Connectite"
 APP_AUTHOR = "Owen Brady"
-APP_VERSION = "1.3.12"
+APP_VERSION = "1.3.13"
 APP_DIR = Path(__file__).resolve().parent
 DESKTOP_NAME = "connectite.desktop"
 AUTOSTART_DIR = Path.home() / ".config" / "autostart"
@@ -82,6 +83,7 @@ USER_RELEASE_FILES = (
     "backend.py",
     "connectite.py",
     "ipv6dhcp.py",
+    "qr.py",
     "help.txt",
     "connectite.svg",
 )
@@ -611,6 +613,11 @@ class ShareWindow:
         self.pass_entry.connect("icon-press", self._toggle_password)
         self.pass_row = self._section("Hotspot password", self.pass_entry)
         self.hotspot_box.pack_start(self.pass_row, False, False, 0)
+        qr_row = self.Gtk.Box()
+        self.qr_button = self.Gtk.Button(label="Show Wi-Fi QR")
+        self.qr_button.connect("clicked", lambda *_: self._show_wifi_qr())
+        qr_row.pack_end(self.qr_button, False, False, 0)
+        self.hotspot_box.pack_start(qr_row, False, False, 0)
         # Shown only while Share over is a Wi-Fi adapter. show_all skips it.
         self.hotspot_box.set_no_show_all(True)
 
@@ -754,6 +761,11 @@ class ShareWindow:
         self.status_body.set_selectable(True)
         self.status_panel.pack_start(self.status_title, False, False, 0)
         self.status_panel.pack_start(self.status_body, False, False, 0)
+        self.page_link = self.Gtk.LinkButton.new_with_label("", "Open status page")
+        self.page_link.set_halign(self.Gtk.Align.START)
+        self.page_link.set_no_show_all(True)
+        self.page_link.hide()
+        self.status_panel.pack_start(self.page_link, False, False, 0)
         root.pack_start(self.status_panel, False, False, 0)
 
         root.pack_start(self._title("Connected devices"), False, False, 0)
@@ -988,6 +1000,58 @@ class ShareWindow:
 
     def _finish_channel(self, channel, band, hold):
         channel.set_sensitive((not hold) and band.get_active_id() in {"bg", "a"})
+
+    def _show_wifi_qr(self):
+        ssid = self.ssid_entry.get_text().strip() or "Connectite"
+        security = self.hotspot_security.get_active_id() or "wpa2"
+        password = self.pass_entry.get_text()
+        if security in {"wpa2", "wpa3"} and len(password) < 8:
+            self._show_error("Enter at least an 8-character hotspot password first.")
+            return
+        try:
+            matrix = qr.encode_matrix(qr.wifi_payload(ssid, password, security))
+        except ValueError as exc:
+            self._show_error(str(exc))
+            return
+        size = len(matrix)
+        scale = max(5, min(9, 260 // (size + 8)))
+        dim = (size + 8) * scale
+        dialog = self.Gtk.Dialog(
+            title="Wi-Fi QR code",
+            transient_for=self.window,
+            modal=True,
+        )
+        dialog.add_button("Close", self.Gtk.ResponseType.CLOSE)
+        dialog.set_resizable(False)
+        area = self.Gtk.DrawingArea()
+        area.set_size_request(dim, dim)
+
+        def on_draw(_widget, cr):
+            cr.set_source_rgb(1, 1, 1)
+            cr.paint()
+            cr.set_source_rgb(0, 0, 0)
+            quiet = 4 * scale
+            for r, row in enumerate(matrix):
+                y0 = quiet + r * scale
+                for c, dark in enumerate(row):
+                    if dark:
+                        cr.rectangle(quiet + c * scale, y0, scale, scale)
+            cr.fill()
+            return False
+
+        area.connect("draw", on_draw)
+        box = dialog.get_content_area()
+        box.set_spacing(8)
+        box.set_margin_top(12)
+        box.set_margin_bottom(12)
+        box.set_margin_start(12)
+        box.set_margin_end(12)
+        box.add(area)
+        caption = self.Gtk.Label(label=f'Scan to join "{ssid}"')
+        box.add(caption)
+        dialog.show_all()
+        dialog.run()
+        dialog.destroy()
 
     def _on_about(self, *_args):
         dialog = self.Gtk.AboutDialog(transient_for=self.window, modal=True)
@@ -1233,6 +1297,7 @@ class ShareWindow:
             "Choose the WAN first: the connection this computer already has, or no internet. "
             "Then choose the LAN: the Ethernet adapter or Wi-Fi adapter your devices will use."
         )
+        self.page_link.hide()
         self.store.clear()
         self.empty_clients.show()
         self.tree.hide()
@@ -1287,6 +1352,13 @@ class ShareWindow:
             lines.append(f"Router    {sharing['router_error']}")
         self._lan_address = (sharing.get("address") or "").split("/", 1)[0]
         self.status_body.set_text("\n".join(lines) if lines else sharing["iface"])
+        page_url = sharing.get("page_url") or ""
+        if page_url:
+            self.page_link.set_uri(page_url)
+            self.page_link.set_label(f"Open status page ({page_url})")
+            self.page_link.show()
+        else:
+            self.page_link.hide()
         self.store.clear()
         if clients:
             self.empty_clients.hide()

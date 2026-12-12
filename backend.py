@@ -539,6 +539,18 @@ def format_bytes(count):
     return f"{int(count)} B"
 
 
+def format_rate(bps):
+    """Format bits/sec into a concise live throughput label."""
+    rate = max(0.0, float(bps or 0.0))
+    for unit in ("bps", "Kbps", "Mbps", "Gbps"):
+        if rate < 1000.0 or unit == "Gbps":
+            if unit == "bps":
+                return f"{int(round(rate))} bps"
+            return f"{rate:.1f} {unit}"
+        rate /= 1000.0
+    return "0 bps"
+
+
 def _iface_bytes(iface):
     base = Path("/sys/class/net") / iface / "statistics"
     try:
@@ -1467,6 +1479,19 @@ class Backend:
     def __init__(self):
         self._vendors = {}
         self._wan_cache = None
+        self._lan_sample = None
+        self._wan_sample = None
+
+    @staticmethod
+    def _live_rate(prev, now, down_bytes, up_bytes):
+        if prev is None:
+            return ""
+        dt = now - prev[0]
+        if dt <= 0.2 or down_bytes < prev[1] or up_bytes < prev[2]:
+            return ""
+        down_bps = (down_bytes - prev[1]) * 8.0 / dt
+        up_bps = (up_bytes - prev[2]) * 8.0 / dt
+        return f"↓ {format_rate(down_bps)}, ↑ {format_rate(up_bps)}  "
 
     def _wan_reaches(self, iface, gateway):
         key = (iface, gateway)
@@ -1584,16 +1609,28 @@ class Backend:
                             place = f"{place} · {item['phone_name']}"
                         break
                     sharing["wan_text"] = f"WAN       {place}{via}  {state}"
+                now = time.monotonic()
                 lan_rx, lan_tx = _iface_bytes(device["iface"])
+                lan_rate = self._live_rate(self._lan_sample, now, lan_tx, lan_rx)
+                self._lan_sample = (now, lan_tx, lan_rx)
                 sharing["traffic"] = (
-                    f"LAN data  received {format_bytes(lan_rx)}, sent {format_bytes(lan_tx)} since boot"
+                    f"LAN data  {lan_rate}(received {format_bytes(lan_rx)}, sent {format_bytes(lan_tx)} since boot)"
+                    if lan_rate
+                    else f"LAN data  received {format_bytes(lan_rx)}, sent {format_bytes(lan_tx)} since boot"
                 )
                 if sharing["wan_iface"]:
                     wan_rx, wan_tx = _iface_bytes(sharing["wan_iface"])
+                    wan_rate = self._live_rate(self._wan_sample, now, wan_rx, wan_tx)
+                    self._wan_sample = (now, wan_rx, wan_tx)
                     sharing["wan_data"] = (
-                        f"WAN data  received {format_bytes(wan_rx)}, sent {format_bytes(wan_tx)} since boot"
+                        f"WAN data  {wan_rate}(received {format_bytes(wan_rx)}, sent {format_bytes(wan_tx)} since boot)"
+                        if wan_rate
+                        else f"WAN data  received {format_bytes(wan_rx)}, sent {format_bytes(wan_tx)} since boot"
                     )
+                else:
+                    self._wan_sample = None
                 info = router_status()
+                sharing["page_url"] = ""
                 if info.get("running"):
                     parts = []
                     if info.get("stay_awake"):
@@ -1601,7 +1638,9 @@ class Backend:
                     if info.get("page"):
                         page_port = int(info.get("page_port") or 53902)
                         suffix = "" if page_port == 80 else f":{page_port}"
-                        parts.append(f"status page http://connectite.lan{suffix}/")
+                        page_url = f"http://connectite.lan{suffix}/"
+                        sharing["page_url"] = page_url
+                        parts.append(f"status page {page_url}")
                     sharing["router_text"] = "Router    " + ", ".join(parts) if parts else "Router    running"
                 else:
                     try:

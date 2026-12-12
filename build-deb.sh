@@ -26,6 +26,7 @@ mkdir -p \
 install -m 0644 "$ROOT/backend.py" "$STAGE/usr/share/connectite/backend.py"
 install -m 0755 "$ROOT/connectite.py" "$STAGE/usr/share/connectite/connectite.py"
 install -m 0644 "$ROOT/ipv6dhcp.py" "$STAGE/usr/share/connectite/ipv6dhcp.py"
+install -m 0644 "$ROOT/qr.py" "$STAGE/usr/share/connectite/qr.py"
 install -m 0755 "$ROOT/ipv6dhcp.py" "$STAGE/usr/libexec/connectite-ipv6-dhcp"
 install -m 0644 "$ROOT/com.owenbrady.connectite.policy" \
     "$STAGE/usr/share/polkit-1/actions/com.owenbrady.connectite.policy"

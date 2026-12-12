@@ -139,6 +139,7 @@ install_files() {
     install -m 0644 "$ROOT/backend.py" "$share/backend.py"
     install -m 0755 "$ROOT/connectite.py" "$share/connectite.py"
     install -m 0644 "$ROOT/ipv6dhcp.py" "$share/ipv6dhcp.py"
+    install -m 0644 "$ROOT/qr.py" "$share/qr.py"
     install -m 0644 "$ROOT/com.owenbrady.connectite.policy" "$share/com.owenbrady.connectite.policy"
     install -m 0644 "$ROOT/connectite.svg" "$share/connectite.svg"
     install -m 0644 "$ROOT/help.txt" "$share/help.txt"

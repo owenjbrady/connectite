@@ -56,7 +56,7 @@ The name connectite.lan works after a device takes a new address from Connectite
 
 Wi-Fi broadcast
 
-These settings are the Wi-Fi network Connectite creates on the LAN. They appear when the LAN is a Wi-Fi adapter, and they stay hidden when the LAN is Ethernet. Set the network name, the encryption, and the frequency, then press Start sharing.
+These settings are the Wi-Fi network Connectite creates on the LAN. They appear when the LAN is a Wi-Fi adapter, and they stay hidden when the LAN is Ethernet. Set the network name, the encryption, and the frequency, then press Start sharing (or press Show Wi-Fi QR to scan from a phone).
 
 Encryption
 

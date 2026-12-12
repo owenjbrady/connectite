@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
 import backend
 import connectite
 import ipv6dhcp
+import qr
 
 
 class ConnectiteTests(unittest.TestCase):
@@ -109,6 +110,20 @@ class ConnectiteTests(unittest.TestCase):
             if router.ntp:
                 router.ntp.close()
             blocker.close()
+
+    def test_qr_and_live_rates(self):
+        payload = qr.wifi_payload("My;Net", "pass:1234", "wpa2")
+        self.assertEqual(payload, r"WIFI:T:WPA;S:My\;Net;P:pass\:1234;;")
+        matrix = qr.encode_matrix(payload)
+        size = len(matrix)
+        self.assertGreaterEqual(size, 21)
+        self.assertTrue(all(len(row) == size for row in matrix))
+        # Top-left finder corners and dark module check
+        self.assertTrue(matrix[0][0] and matrix[0][6] and matrix[6][0] and matrix[6][6])
+        self.assertEqual(qr._rs_remainder([1, 2, 3, 4] + qr._rs_remainder([1, 2, 3, 4], 7), 7), [0] * 7)
+        rate = backend.Backend._live_rate((10.0, 1000, 500), 12.0, 251_000, 100_500)
+        self.assertIn("1.0 Mbps", rate)
+        self.assertIn("400.0 Kbps", rate)
 
 
 if __name__ == "__main__":
