@@ -71,4 +71,3 @@ jobs:
             --notes "Install the package with:
 
               sudo apt install ./$DEB"
-
