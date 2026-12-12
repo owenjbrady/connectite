@@ -2,10 +2,10 @@
 
 ## Download
 
-Get [connectite_1.3.1_all.deb](https://github.com/owenjbrady/connectite/releases/download/v1.3.1/connectite_1.3.1_all.deb) and install it:
+Get [connectite_1.3.2_all.deb](https://github.com/owenjbrady/connectite/releases/download/v1.3.2/connectite_1.3.2_all.deb) and install it:
 
 ```bash
-sudo apt install ./connectite_1.3.1_all.deb
+sudo apt install ./connectite_1.3.2_all.deb
 ```
 
 `apt` brings in the packages Connectite needs. When you want it gone, run `sudo apt remove connectite`.
@@ -94,7 +94,7 @@ This copies Connectite into your home directory. It doesn't install packages. If
 ```bash
 chmod +x build-deb.sh
 ./build-deb.sh
-sudo apt install ./connectite_1.3.1_all.deb
+sudo apt install ./connectite_1.3.2_all.deb
 ```
 
 `apt` installs the same dependencies on LMDE, Debian, and Ubuntu. `sudo apt remove connectite` takes that install off.
@@ -105,7 +105,7 @@ Open **Connectite** from the application menu, or run `connectite`.
 
 Pick the WAN first, then the LAN, then press **Start sharing**. No internet is fine for the WAN. The LAN still comes up as a private network. To feed another router, plug the LAN adapter into that router's WAN port.
 
-You can pin a device so it keeps the same address, and give it a name like asus.lan. **Stay awake while routing** keeps the computer from sleeping when you close the lid. Closing the window leaves the router running. **Stop sharing** puts the LAN adapter back on a normal connection.
+You can pin a device so it keeps the same address, and give it a name like asus.lan. **Stay awake while routing** keeps the computer from sleeping when you close the lid. Closing the window or minimizing it puts Connectite in the tray, and sharing keeps running. Left-click the tray icon to open the window. Right-click it for Start, Stop, Help, About, and Quit. Quit leaves a share running. **Stop sharing** puts the LAN adapter back on a normal connection.
 
 ### Status page
 

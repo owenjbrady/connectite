@@ -2,8 +2,9 @@
 """The window where you pick the WAN, the LAN, and start sharing.
 
 GTK app for the easy software router. Pick the WAN and the LAN, change
-the ranges and DNS, pin a device, and start or stop sharing. Closing the
-window leaves a running share alone. By Owen Brady.
+the ranges and DNS, pin a device, and start or stop sharing. Closing or
+minimizing the window leaves it in the tray. A running share stays up.
+By Owen Brady.
 """
 
 from __future__ import annotations
@@ -52,7 +53,7 @@ APP_NAME = "Connectite for Linux"
 APP_DESCRIPTION = "Easy software router for Debian and Ubuntu"
 LAUNCHER_NAME = "Connectite"
 APP_AUTHOR = "Owen Brady"
-APP_VERSION = "1.3.1"
+APP_VERSION = "1.3.2"
 APP_DIR = Path(__file__).resolve().parent
 DESKTOP_NAME = "connectite.desktop"
 AUTOSTART_DIR = Path.home() / ".config" / "autostart"
@@ -110,12 +111,17 @@ class ShareWindow:
         self._refreshing = False
         self._sharing = False
         self._dhcp6_attempted = False
+        self.tray = None
+        self.tray_start = None
+        self.tray_stop = None
         self._source_ids = []
         self._target_ids = []
 
 
         self.window = Gtk.ApplicationWindow(application=app, title=APP_NAME)
         self.window.set_default_size(520, 640)
+        self.window.connect("delete-event", self._on_close)
+        self.window.connect("window-state-event", self._on_window_state)
         self.window.set_icon_name("network-workgroup")
         icon = APP_DIR / "connectite.svg"
         if icon.exists():
@@ -435,6 +441,7 @@ class ShareWindow:
         from gi.repository import GLib
 
         self.GLib = GLib
+        self._add_tray()
         GLib.timeout_add_seconds(3, self._refresh)
 
     def _title(self, text):
@@ -754,6 +761,7 @@ class ShareWindow:
             widget.set_sensitive(not hold)
         self._finish_channel(self.hotspot_channel, self.hotspot_band, hold)
         self.button.set_sensitive(not self._busy)
+        self._sync_tray()
         style = self.button.get_style_context()
         if locked:
             self.button.set_label("Stop sharing")
@@ -841,6 +849,7 @@ class ShareWindow:
         self.info.show_all()
 
     def _show_error(self, message):
+        self._present()
         self.info.set_message_type(self.Gtk.MessageType.ERROR)
         self.info_label.set_text(message)
         self.info.show_all()
@@ -953,6 +962,115 @@ class ShareWindow:
         save_settings(self.settings)
         set_autostart(enabled)
 
+    def _present(self, *_args):
+        self.window.show()
+        self.window.deiconify()
+        self.window.present()
+
+    def _on_close(self, window, _event):
+        window.hide()
+        return True
+
+    def _on_window_state(self, window, event):
+        from gi.repository import Gdk, GLib
+
+        if event.new_window_state & Gdk.WindowState.ICONIFIED:
+            GLib.idle_add(self._hide_to_tray)
+        return False
+
+    def _hide_to_tray(self):
+        self.window.hide()
+        self.window.deiconify()
+        return False
+
+    def _add_tray(self):
+        self.tray_menu = self._tray_menu()
+        icon_name = "connectite" if self.Gtk.IconTheme.get_default().has_icon("connectite") else "network-workgroup"
+        try:
+            import gi
+
+            gi.require_version("XApp", "1.0")
+            from gi.repository import XApp
+
+            icon = XApp.StatusIcon()
+            icon.set_name("connectite")
+            icon.set_icon_name(icon_name)
+            icon.set_tooltip_text(LAUNCHER_NAME)
+            icon.set_visible(True)
+            icon.connect("button-press-event", self._on_xapp_button)
+            icon.set_secondary_menu(self.tray_menu)
+            self.tray = icon
+        except Exception:
+            icon = self.Gtk.StatusIcon()
+            icon.set_tooltip_text(LAUNCHER_NAME)
+            path = APP_DIR / "connectite.svg"
+            if path.exists():
+                icon.set_from_file(str(path))
+            else:
+                icon.set_from_icon_name(icon_name)
+            icon.connect("activate", lambda *_args: self._present())
+            icon.connect("popup-menu", self._on_gtk_tray_menu)
+            self.tray = icon
+        self._sync_tray()
+
+    def _tray_menu(self):
+        menu = self.Gtk.Menu()
+        self.tray_start = self.Gtk.MenuItem.new_with_label("Start")
+        self.tray_stop = self.Gtk.MenuItem.new_with_label("Stop")
+        help_item = self.Gtk.MenuItem.new_with_label("Help")
+        about_item = self.Gtk.MenuItem.new_with_label("About")
+        quit_item = self.Gtk.MenuItem.new_with_label("Quit")
+        self.tray_start.connect("activate", self._tray_start_share)
+        self.tray_stop.connect("activate", self._tray_stop_share)
+        help_item.connect("activate", self._tray_help)
+        about_item.connect("activate", self._tray_about)
+        quit_item.connect("activate", self._quit)
+        for item in (self.tray_start, self.tray_stop, help_item, about_item, quit_item):
+            menu.append(item)
+        menu.show_all()
+        return menu
+
+    def _sync_tray(self):
+        if self.tray is None or self.tray_start is None:
+            return
+        self.tray_start.set_sensitive(not self._sharing and not self._busy)
+        self.tray_stop.set_sensitive(self._sharing and not self._busy)
+        if self._sharing:
+            text = "Connectite — Sharing"
+        else:
+            text = "Connectite — Not sharing"
+        self.tray.set_tooltip_text(text)
+
+    def _on_xapp_button(self, _icon, _x, _y, button, _time, _position):
+        if button == 1:
+            self._present()
+
+    def _on_gtk_tray_menu(self, icon, button, time):
+        self.tray_menu.popup(None, None, icon.position_menu, icon, button, time)
+
+    def _tray_start_share(self, *_args):
+        if self._busy or self._sharing:
+            return
+        self._on_button(None)
+
+    def _tray_stop_share(self, *_args):
+        if self._busy or not self._sharing:
+            return
+        self._on_button(None)
+
+    def _tray_help(self, *_args):
+        self._present()
+        self._on_help()
+
+    def _tray_about(self, *_args):
+        self._present()
+        self._on_about()
+
+    def _quit(self, *_args):
+        app = self.window.get_application()
+        if app is not None:
+            app.quit()
+
     def _on_button(self, _button):
         if self._sharing:
             self._run("Stopping…", self.backend.stop)
@@ -1023,6 +1141,7 @@ class ShareWindow:
         self._run("Starting…", work)
 
     def _confirm(self, title, text, ok_label):
+        self._present()
         dialog = self.Gtk.MessageDialog(
             parent=self.window,
             flags=self.Gtk.DialogFlags.MODAL,
@@ -1039,6 +1158,7 @@ class ShareWindow:
     def _run(self, message, func):
         self._busy = True
         self.button.set_sensitive(False)
+        self._sync_tray()
         self.header.set_subtitle(message)
         self.info.hide()
 
@@ -1124,7 +1244,11 @@ def main():
         def do_activate(self):
             if self.window is None:
                 self.window = ShareWindow(self).window
-            self.window.present()
+                self.hold()
+            else:
+                self.window.show()
+                self.window.deiconify()
+                self.window.present()
 
     app = Application()
     return app.run([sys.argv[0]])
