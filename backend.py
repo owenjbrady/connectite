@@ -1599,7 +1599,9 @@ class Backend:
                     if info.get("stay_awake"):
                         parts.append("awake")
                     if info.get("page"):
-                        parts.append("status page")
+                        page_port = int(info.get("page_port") or 53902)
+                        suffix = "" if page_port == 80 else f":{page_port}"
+                        parts.append(f"status page http://connectite.lan{suffix}/")
                     sharing["router_text"] = "Router    " + ", ".join(parts) if parts else "Router    running"
                 else:
                     try:

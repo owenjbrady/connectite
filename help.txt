@@ -42,13 +42,13 @@ Stay awake while routing keeps this computer awake, including with the lid close
 
 Select a device and pin it to keep that address. A name such as asus is reached as asus.lan. connectite.lan is this computer. Pins and names apply the next time sharing starts.
 
-Closing the window or minimizing it puts Connectite in the tray. Sharing keeps running. Left-click the tray icon to open the window. Right-click it for Start, Stop, Help, About, Update, and Quit.
+When sharing is running and a tray icon is visible, closing the window puts Connectite in the tray and keeps sharing running; otherwise closing exits. Left-click the tray icon to open the window. Right-click it for Start, Stop, Help, About, Update, and Quit.
 
 Update downloads the latest Connectite release from GitHub and opens it. A share that is already running stays up. Quit stops sharing and closes Connectite. Press Stop sharing to turn that adapter back into a normal connection without closing the app.
 
 Status page
 
-While sharing is running, a device on the LAN can open a status page in its browser. The address is http://connectite.lan/. The same page is also at the LAN gateway, such as http://10.42.0.1/ when that is the address you chose.
+While sharing is running, a device on the LAN can open a status page in its browser. The address is http://connectite.lan:53902/. The same page is also at the LAN gateway, such as http://10.42.0.1:53902/ when that is the address you chose (Connectite shows the exact port if 53902 is busy).
 
 The page is separate from the Connectite window. It shows the gateway address, the battery, the WAN connection, and the devices Connectite can see. It does not show the Wi-Fi password.
 

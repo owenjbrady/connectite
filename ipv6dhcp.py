@@ -9,9 +9,9 @@ delegated prefix to the router that asked for it. It listens on UDP 547.
 It also writes the DHCP options NetworkManager's dnsmasq reads: DNS, pinned
 addresses, and names such as connectite.lan.
 
-The same program serves the status page on port 80, bound to the LAN
-address, and holds stay-awake so closing the window leaves the router
-running. It has to run as root.
+The same program serves the status page on port 53902 (with automatic fallback),
+bound to the LAN address, and holds stay-awake so closing the window leaves
+the router running. It has to run as root.
 """
 
 from __future__ import annotations
@@ -87,6 +87,7 @@ LOG_PATH = RUN_DIR / "dhcp6.log"
 LIBEXEC = Path("/usr/local/libexec/connectite-ipv6-dhcp")
 POLICY_DEST = Path("/usr/share/polkit-1/actions/com.owenbrady.connectite.policy")
 CLIENT_DNS_FILE = Path("/etc/NetworkManager/dnsmasq-shared.d/connectite.conf")
+STATUS_HTTP_PORTS = (53902, 53903, 53904, 0)
 
 IFACE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,15}$")
 ADDR_RE = re.compile(
@@ -1365,7 +1366,7 @@ def _battery_line():
     return ""
 
 
-def router_page(lan_address):
+def router_page(lan_address, port=53902):
     """Plain status page for phones on the LAN. It does not include the Wi-Fi password."""
     route = ""
     try:
@@ -1393,6 +1394,7 @@ def router_page(lan_address):
     clients = html.escape(neighbors or "No devices yet.")
     battery = html.escape(_battery_line())
     gateway = html.escape(lan_address or "")
+    port_suffix = "" if int(port or 53902) == 80 else f":{int(port)}"
     body = (
         "<!DOCTYPE html><html><head><meta charset='utf-8'><title>Connectite</title></head><body>"
         "<h1>Connectite</h1>"
@@ -1400,7 +1402,7 @@ def router_page(lan_address):
         f"<p>{battery}</p>"
         f"<p>WAN</p><pre>{wan}</pre>"
         f"<p>Devices</p><pre>{clients}</pre>"
-        "<p>Names such as connectite.lan work after a device takes a new address.</p>"
+        f"<p>Names such as connectite.lan (status page http://connectite.lan{port_suffix}/) work after a device takes a new address.</p>"
         "</body></html>"
     )
     payload = body.encode()
@@ -1433,6 +1435,7 @@ class Router:
         self.lock = None
         self.ntp_ok = False
         self.page_ok = False
+        self.http_port = 53902
 
     def serve(self):
         if os.geteuid() != 0:
@@ -1495,15 +1498,26 @@ class Router:
             self.ntp_ok = True
         except OSError as exc:
             self._log(f"UDP 123 did not bind: {exc}")
-        try:
-            http = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            http.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            http.bind((self.lan, 80))
-            http.listen(4)
-            self.http = http
-            self.page_ok = True
-        except OSError as exc:
-            self._log(f"status page did not bind: {exc}")
+        last_exc = None
+        for port in STATUS_HTTP_PORTS:
+            http = None
+            try:
+                http = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                http.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                http.bind((self.lan, port))
+                self.http_port = http.getsockname()[1]
+                http.listen(8)
+                self.http = http
+                self.page_ok = True
+                return
+            except OSError as exc:
+                last_exc = exc
+                if http is not None:
+                    try:
+                        http.close()
+                    except OSError:
+                        pass
+        self._log(f"status page did not bind: {last_exc}")
 
     def _inhibit(self):
         if not self.stay_awake:
@@ -1543,6 +1557,7 @@ class Router:
             "stay_awake": bool(self.stay_awake and self.inhibit and self.inhibit.poll() is None),
             "ntp": self.ntp_ok,
             "page": self.page_ok,
+            "page_port": self.http_port if self.page_ok else 0,
         }
         temporary = ROUTER_STATUS.with_suffix(".tmp")
         temporary.write_text(json.dumps(payload) + "\n")
@@ -1570,6 +1585,7 @@ class Router:
             "stay_awake": bool(self.stay_awake and self.inhibit and self.inhibit.poll() is None),
             "ntp": self.ntp_ok,
             "page": self.page_ok,
+            "page_port": self.http_port if self.page_ok else 0,
         }
         temporary = ROUTER_STATUS.with_suffix(".tmp")
         temporary.write_text(json.dumps(payload) + "\n")
@@ -1611,7 +1627,7 @@ class Router:
             conn.settimeout(2)
             try:
                 conn.recv(2048)
-                conn.sendall(router_page(self.lan))
+                conn.sendall(router_page(self.lan, port=self.http_port))
             except OSError:
                 return
 

@@ -4,10 +4,10 @@ Connectite turns a Debian-based computer into a straightforward, dual-stack soft
 
 ## Download
 
-Download [connectite_1.3.11_all.deb](https://github.com/owenjbrady/connectite/releases/download/v1.3.11/connectite_1.3.11_all.deb) and install it with `apt`:
+Download [connectite_1.3.12_all.deb](https://github.com/owenjbrady/connectite/releases/download/v1.3.12/connectite_1.3.12_all.deb) and install it with `apt`:
 
 ```bash
-sudo apt install ./connectite_1.3.11_all.deb
+sudo apt install ./connectite_1.3.12_all.deb
 ```
 
 `apt` pulls in all required system packages automatically. To uninstall later, run `sudo apt remove connectite`. You can also build the `.deb` from source or install directly via `./install.sh` (both covered below).
@@ -19,7 +19,7 @@ Every share pairs a **WAN** (upstream) with a **LAN** (downstream):
 - **WAN (Upstream)**: The connection this computer already uses—Wi-Fi, Ethernet, a USB-tethered Android phone, or **No internet** for an isolated local network. All downstream traffic routes out through the WAN.
   - **Android USB tethering**: Connect your phone over USB and enable USB tethering on the device (Connectite does not toggle tethering remotely). Connectite identifies it as `Android phone`—including the phone model when exposed over USB—while leaving Wi-Fi or a second Ethernet port free for the LAN. Phone tethering typically provides IPv4 only; a private IPv6 range on the LAN still operates normally.
 - **LAN (Downstream)**: The network Connectite creates on any Ethernet adapter or a local Wi-Fi broadcast. This machine acts as the default gateway, serving DHCPv4/DHCPv6 leases, local `.lan` hostnames (such as `connectite.lan`), NTP time, and a live status page.
-  - **Feeding another router**: Connect your LAN Ethernet adapter to the downstream router's WAN port. Keep the WAN and LAN on separate interfaces so the upstream connection remains undisturbed. While routing is active, Connectite inhibits sleep—even when a laptop lid is closed.
+  - **Feeding another router**: Connect your LAN Ethernet adapter to the downstream router's WAN port. Keep the WAN and LAN on separate interfaces so the upstream connection remains undisturbed. When **Stay awake while routing** is enabled, Connectite inhibits sleep—even when a laptop lid is closed.
   - **Local-only mode**: Selecting no internet still stands up a full private LAN so connected devices can reach this machine and one another without external routing.
 
 ## Screenshots
@@ -34,7 +34,7 @@ Sharing Ethernet WAN out as a WPA2 Personal Wi-Fi hotspot (broadcast controls ap
 
 ![Ethernet in, and a Wi-Fi broadcast out, with WPA2 Personal selected.](docs/images/gui-wifi.png)
 
-While sharing is active, visit `http://connectite.lan/` from any device on the LAN to view the gateway addresses, battery status, WAN route, and visible neighbours:
+While sharing is active, visit `http://connectite.lan:53902/` from any device on the LAN to view the gateway addresses, battery status, WAN route, and visible neighbours:
 
 ![The Connectite status page, with example addresses.](docs/images/status.png)
 
@@ -90,7 +90,7 @@ Installs Connectite into `~/.local` without installing system packages (exits wi
 ```bash
 chmod +x build-deb.sh
 ./build-deb.sh
-sudo apt install ./connectite_1.3.11_all.deb
+sudo apt install ./connectite_1.3.12_all.deb
 ```
 
 Remove a `.deb` install anytime with `sudo apt remove connectite`.
@@ -113,13 +113,13 @@ Open **Connectite** from the application menu or run `connectite`:
 ### Everyday Controls
 - **Pinned devices**: Assign static leases and `.lan` names (e.g., `asus.lan`) by MAC address.
 - **Stay awake while routing**: Prevents system suspend and lid-close sleep while a share is active.
-- **Background behaviour**: Closing or minimizing the window sends Connectite to the system tray while sharing continues. Left-click the tray icon to reopen the window; right-click for **Start**, **Stop**, **Help**, **About**, **Update**, and **Quit**.
+- **Background behaviour**: When a share (or start/stop operation) is active and a system tray icon is visible, closing the window hides Connectite to the tray; otherwise closing exits cleanly. Left-click the tray icon to reopen the window; right-click for **Start**, **Stop**, **Help**, **About**, **Update**, and **Quit**.
 - **Start sharing when I log in**: Available after your first share; automatically brings up the saved configuration on login.
-- **Update & Stop**: **Update** downloads and installs the latest GitHub release without dropping an active share. **Stop sharing** returns the LAN adapter to normal NetworkManager control while keeping the window open; **Quit** stops sharing and exits.
+- **Update & Stop**: **Update** downloads and installs the latest GitHub release without dropping an active share. **Stop sharing** returns the LAN adapter to normal NetworkManager control while keeping the window open; header or tray **Quit** stops sharing and exits.
 
 ### Status Page
 
-While sharing is active, devices on the LAN can open `http://connectite.lan/` (or the gateway IP, such as `http://10.42.0.1/`) once they obtain a lease. The page displays gateway details, laptop battery state, WAN route, and visible LAN clients—never the Wi-Fi passphrase.
+While sharing is active, devices on the LAN can open `http://connectite.lan:53902/` (or the gateway IP, such as `http://10.42.0.1:53902/`; Connectite falls back to nearby ports and displays the active URL if `53902` is in use) once they obtain a lease. The page displays gateway details, laptop battery state, WAN route, and visible LAN clients—never the Wi-Fi passphrase.
 
 ## Uninstall
 

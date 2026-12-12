@@ -4,8 +4,9 @@
 Pick the WAN and the LAN, set the ranges and DNS, pin a device, and start
 or stop sharing. The WAN can be Wi-Fi, Ethernet, a USB Android phone, or
 no internet. The LAN is an Ethernet adapter or a Wi-Fi broadcast. Closing
-or minimizing the window leaves it in the tray, and a running share stays
-up. Update installs the latest release from GitHub.
+while sharing hides the window in the tray when a tray icon is visible,
+otherwise it exits; Quit stops sharing and exits. Update installs the latest
+release from GitHub.
 By Owen Brady.
 """
 
@@ -62,7 +63,7 @@ APP_NAME = "Connectite for Linux"
 APP_DESCRIPTION = "Easy software router for Debian and Ubuntu"
 LAUNCHER_NAME = "Connectite"
 APP_AUTHOR = "Owen Brady"
-APP_VERSION = "1.3.11"
+APP_VERSION = "1.3.12"
 APP_DIR = Path(__file__).resolve().parent
 DESKTOP_NAME = "connectite.desktop"
 AUTOSTART_DIR = Path.home() / ".config" / "autostart"

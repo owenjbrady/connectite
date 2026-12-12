@@ -88,6 +88,28 @@ class ConnectiteTests(unittest.TestCase):
         self.assertIn("--stop-all", (ROOT / "ipv6dhcp.py").read_text(encoding="utf-8"))
         self.assertIn("stop_helpers", inspect.getsource(backend.Backend._stop_locked))
 
+    def test_status_page_uses_53902_not_port_80(self):
+        router = ipv6dhcp.Router("127.0.0.1", stay_awake=False, foreground=True)
+        blocker = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            blocker.bind(("127.0.0.1", 53902))
+            blocker.listen(1)
+            router._bind()
+            self.assertTrue(router.page_ok)
+            self.assertNotIn(router.http_port, (80, 53902))
+            html = ipv6dhcp.router_page("10.42.0.1", port=router.http_port).decode()
+            self.assertIn(f"http://connectite.lan:{router.http_port}/", html)
+        except OSError:
+            router._bind()
+            self.assertTrue(router.page_ok)
+            self.assertNotEqual(router.http_port, 80)
+        finally:
+            if router.http:
+                router.http.close()
+            if router.ntp:
+                router.ntp.close()
+            blocker.close()
+
 
 if __name__ == "__main__":
     unittest.main()
