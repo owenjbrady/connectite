@@ -30,6 +30,7 @@ import socket
 import struct
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -78,6 +79,7 @@ RUN_DIR = Path("/run/connectite")
 PID_PATH = RUN_DIR / "ipv6-dhcp.pid"
 STATUS_PATH = RUN_DIR / "ipv6-dhcp.json"
 ROUTER_PID = RUN_DIR / "router.pid"
+ROUTER_LOCK = RUN_DIR / "router.lock"
 ROUTER_STATUS = RUN_DIR / "router.json"
 ROUTER_LOG = RUN_DIR / "router.log"
 LEASE_PATH = Path("/var/lib/connectite/dhcp6.json")
@@ -1462,8 +1464,8 @@ class Router:
     def _lock(self):
         import fcntl
 
-        ROUTER_PID.parent.mkdir(parents=True, exist_ok=True)
-        self.lock = ROUTER_PID.open("a+")
+        ROUTER_LOCK.parent.mkdir(parents=True, exist_ok=True)
+        self.lock = ROUTER_LOCK.open("a+")
         try:
             fcntl.flock(self.lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -1575,6 +1577,9 @@ class Router:
             conn, _addr = sock.accept()
         except OSError:
             return
+        threading.Thread(target=self._serve_http, args=(conn,), daemon=True).start()
+
+    def _serve_http(self, conn):
         with conn:
             conn.settimeout(2)
             try:

@@ -5,7 +5,11 @@
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
-VERSION=1.3.9
+VERSION=$(sed -n 's/^APP_VERSION = "\([^"]*\)"/\1/p' "$ROOT/connectite.py" | head -n 1)
+if [ -z "$VERSION" ]; then
+    echo "Could not read APP_VERSION from connectite.py" >&2
+    exit 1
+fi
 PKG=connectite
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT

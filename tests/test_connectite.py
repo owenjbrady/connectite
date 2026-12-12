@@ -1,0 +1,76 @@
+"""Tests for Connectite for Linux."""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import socket
+import sys
+import threading
+import time
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import backend
+import connectite
+import ipv6dhcp
+
+
+class ConnectiteTests(unittest.TestCase):
+    def test_ipv6dhcp_self_test(self):
+        ipv6dhcp.self_test()
+
+    @unittest.skipUnless(os.name == "posix", "POSIX signal/process helpers require Linux/POSIX")
+    def test_backend_self_test(self):
+        backend._self_test()
+
+    @unittest.skipUnless(shutil.which("dpkg-deb") is not None, "dpkg-deb is required for deb packaging tests")
+    def test_update_self_test(self):
+        connectite._update_self_test()
+
+    def test_polkit_requires_admin_authentication(self):
+        tree = ET.parse(ROOT / "com.owenbrady.connectite.policy")
+        allow_active = [el.text.strip() for el in tree.findall(".//allow_active") if el.text]
+        self.assertTrue(allow_active)
+        for value in allow_active:
+            self.assertIn(value, {"auth_admin", "auth_admin_keep"})
+
+    def test_build_deb_reads_app_version(self):
+        script = (ROOT / "build-deb.sh").read_text(encoding="utf-8")
+        self.assertIn("APP_VERSION", script)
+        self.assertNotIn(f"VERSION={connectite.APP_VERSION}", script)
+        match = re.search(r'^APP_VERSION = "([^"]+)"', (ROOT / "connectite.py").read_text(encoding="utf-8"), re.M)
+        self.assertIsNotNone(match)
+        self.assertEqual(match.group(1), connectite.APP_VERSION)
+
+    def test_router_lock_separate_from_pid_and_async_http(self):
+        self.assertNotEqual(ipv6dhcp.ROUTER_LOCK, ipv6dhcp.ROUTER_PID)
+        router = ipv6dhcp.Router("127.0.0.1", stay_awake=False, foreground=True)
+        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        server.bind(("127.0.0.1", 0))
+        server.listen(2)
+        port = server.getsockname()[1]
+        try:
+            # Verify _on_http spawns a background thread rather than blocking the caller.
+            slow_client = socket.create_connection(("127.0.0.1", port), timeout=2)
+            t0 = time.monotonic()
+            router._on_http(server)
+            elapsed = time.monotonic() - t0
+            self.assertLess(elapsed, 0.5)
+            slow_client.close()
+        finally:
+            server.close()
+
+    def test_install_script_no_duplicate_libexec_target(self):
+        script = (ROOT / "install.sh").read_text(encoding="utf-8")
+        self.assertNotIn("/usr/local/libexec/connectite-ipv6-dhcp", script)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -143,7 +143,6 @@ install_files() {
     install -m 0644 "$ROOT/connectite.svg" "$share/connectite.svg"
     install -m 0644 "$ROOT/help.txt" "$share/help.txt"
     if [ "$mode" = "system" ]; then
-        install -D -m 0755 "$ROOT/ipv6dhcp.py" /usr/local/libexec/connectite-ipv6-dhcp
         install -D -m 0755 "$ROOT/ipv6dhcp.py" "$prefix/libexec/connectite-ipv6-dhcp"
         install -D -m 0644 "$ROOT/com.owenbrady.connectite.policy" \
             /usr/share/polkit-1/actions/com.owenbrady.connectite.policy

@@ -2,10 +2,10 @@
 
 ## Download
 
-Get [connectite_1.3.9_all.deb](https://github.com/owenjbrady/connectite/releases/download/v1.3.9/connectite_1.3.9_all.deb) and install it:
+Get [connectite_1.3.10_all.deb](https://github.com/owenjbrady/connectite/releases/download/v1.3.10/connectite_1.3.10_all.deb) and install it:
 
 ```bash
-sudo apt install ./connectite_1.3.9_all.deb
+sudo apt install ./connectite_1.3.10_all.deb
 ```
 
 `apt` brings in the packages Connectite needs. When you want it gone, run `sudo apt remove connectite`.
@@ -96,7 +96,7 @@ This copies Connectite into your home directory. It doesn't install packages. If
 ```bash
 chmod +x build-deb.sh
 ./build-deb.sh
-sudo apt install ./connectite_1.3.9_all.deb
+sudo apt install ./connectite_1.3.10_all.deb
 ```
 
 `apt` installs the same dependencies on LMDE, Debian, and Ubuntu. `sudo apt remove connectite` takes that install off.
