@@ -107,7 +107,9 @@ Open **Connectite** from the application menu, or run `connectite`.
 
 Pick the WAN first, then the LAN, then press **Start sharing**. No internet is fine for the WAN. The LAN still comes up as a private network. To feed another router, plug the LAN adapter into that router's WAN port.
 
-You can pin a device so it keeps the same address, and give it a name like asus.lan. **Stay awake while routing** keeps the computer from sleeping when you close the lid. Closing the window or minimizing it puts Connectite in the tray, and sharing keeps running. Left-click the tray icon to open the window. Right-click it for Start, Stop, Help, About, Update, and Quit. **Update** downloads the latest release from GitHub and opens it. A share that is already running stays up. Quit stops sharing and closes Connectite. **Stop sharing** puts the LAN adapter back on a normal connection and leaves the app open.
+You can pin a device so it keeps the same address, and give it a name like asus.lan. **Stay awake while routing** keeps the computer from sleeping when you close the lid. Closing the window or minimizing it puts Connectite in the tray, and sharing keeps running. Left-click the tray icon to open the window. Right-click it for Start, Stop, Help, About, Update, and Quit.
+
+**Update** downloads the latest release from GitHub and opens it. A share that is already running stays up. Quit stops sharing and closes Connectite. **Stop sharing** puts the LAN adapter back on a normal connection and leaves the app open.
 
 ### Status page
 
